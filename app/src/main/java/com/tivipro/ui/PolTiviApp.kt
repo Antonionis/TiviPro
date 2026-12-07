@@ -140,7 +140,7 @@ fun TiviProApp(
                         MoviesScreen(
                             viewModel = vodViewModel,
                             onMoviePlay = { movie ->
-                                vodViewModel.markMovieWatched(movie.id)
+                                vodViewModel.markMovieWatched(movie)
                                 mainViewModel.playMovie(movie)
                             },
                             onBackClick = { mainViewModel.navigateTo(AppScreen.DASHBOARD) }
@@ -150,7 +150,11 @@ fun TiviProApp(
                         SeriesScreen(
                             viewModel = vodViewModel,
                             onEpisodePlay = { ep ->
-                                vodViewModel.markEpisodeWatched(vodViewModel.uiState.value.selectedSeries?.id ?: "", ep.id)
+                                vodViewModel.markEpisodeWatched(
+                                    seriesId = vodViewModel.uiState.value.selectedSeries?.id ?: "",
+                                    episode = ep,
+                                    seriesTitle = vodViewModel.uiState.value.selectedSeries?.name ?: ""
+                                )
                                 mainViewModel.playStream(
                                     title = ep.title,
                                     streamUrl = ep.streamUrl,
@@ -222,7 +226,7 @@ fun TiviProApp(
                     {
                         val nextEp = vodViewModel.getNextUnwatchedEpisode(currentSeries.id, currentEpisodes)
                         if (nextEp != null) {
-                            vodViewModel.markEpisodeWatched(currentSeries.id, nextEp.id)
+                            vodViewModel.markEpisodeWatched(currentSeries.id, nextEp, currentSeries.name)
                             mainViewModel.playStream(
                                 title = nextEp.title,
                                 streamUrl = nextEp.streamUrl,

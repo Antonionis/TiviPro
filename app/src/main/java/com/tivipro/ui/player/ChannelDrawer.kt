@@ -19,6 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -30,8 +34,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,11 +77,28 @@ fun ChannelDrawer(
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
 
+    val drawerListState = rememberLazyListState()
+    val activeChannelFocusRequester = remember { FocusRequester() }
+
     val filteredChannels = remember(channels, searchQuery, selectedCategoryId) {
         channels.filter { channel ->
             val matchesCategory = selectedCategoryId == null || channel.categoryId == selectedCategoryId
             val matchesSearch = searchQuery.isBlank() || channel.name.contains(searchQuery, ignoreCase = true)
             matchesCategory && matchesSearch
+        }
+    }
+
+    val currentChannelIndex = remember(filteredChannels, currentChannelId) {
+        filteredChannels.indexOfFirst { it.id == currentChannelId }
+    }
+
+    LaunchedEffect(isOpen, currentChannelId) {
+        if (isOpen && currentChannelIndex >= 0) {
+            try {
+                drawerListState.animateScrollToItem(currentChannelIndex)
+                delay(120)
+                activeChannelFocusRequester.requestFocus()
+            } catch (_: Exception) {}
         }
     }
 
@@ -219,6 +242,7 @@ fun ChannelDrawer(
                     }
                 } else {
                     LazyColumn(
+                        state = drawerListState,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -232,7 +256,9 @@ fun ChannelDrawer(
                                 onClick = {
                                     onChannelSelect(channel)
                                 },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(if (isCurrent) Modifier.focusRequester(activeChannelFocusRequester) else Modifier),
                                 shape = RoundedCornerShape(10.dp),
                                 colors = androidx.compose.material3.CardDefaults.cardColors(
                                     containerColor = if (isCurrent) Color(0xFF13283E) else SurfaceDarkCard

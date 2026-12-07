@@ -17,8 +17,8 @@ android {
         applicationId = "com.tivipro"
         minSdk = 24
         targetSdk = 37
-        versionCode = 9
-        versionName = "1.9"
+        versionCode = 20
+        versionName = "2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -40,9 +40,9 @@ android {
             val ksFile = rootProject.file("keystore/tivipro_release.jks")
             if (ksFile.exists()) {
                 storeFile = ksFile
-                storePassword = "goaltv123"
-                keyAlias = "goaltv"
-                keyPassword = "goaltv123"
+                storePassword = "tivipro123"
+                keyAlias = "tivipro"
+                keyPassword = "tivipro123"
                 enableV1Signing = true
                 enableV2Signing = true
                 enableV3Signing = true
@@ -199,13 +199,20 @@ abstract class CopyApkTask : DefaultTask() {
     }
 }
 
+val copyReleaseApk = tasks.register<CopyApkTask>("copyReleaseApk") {
+    inputFile.set(layout.buildDirectory.file("outputs/apk/release/tivipro.apk"))
+    outputFile.set(layout.projectDirectory.file("../tivipro.apk"))
+}
+
 val copyDebugApk = tasks.register<CopyApkTask>("copyDebugApk") {
     inputFile.set(layout.buildDirectory.file("outputs/apk/debug/tivipro.apk"))
     outputFile.set(layout.projectDirectory.file("../tivipro.apk"))
 }
 
 tasks.configureEach {
-    if (name == "assembleDebug") {
+    if (name == "assembleRelease") {
+        finalizedBy(copyReleaseApk)
+    } else if (name == "assembleDebug") {
         finalizedBy(copyDebugApk)
     }
 }

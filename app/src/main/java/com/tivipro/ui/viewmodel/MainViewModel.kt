@@ -276,7 +276,9 @@ class MainViewModel(
         if (query.isBlank()) {
             _searchResults.value = SearchResult()
         } else {
-            _searchResults.value = repository.searchContent(query)
+            viewModelScope.launch {
+                _searchResults.value = repository.searchContent(query)
+            }
         }
     }
 

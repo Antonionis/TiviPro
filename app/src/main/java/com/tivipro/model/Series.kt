@@ -20,5 +20,6 @@ data class Series(
     val genres: String? = null,
     val certification: String? = null,
     val seasons: List<SeasonInfo> = emptyList(),
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
+    val cast: List<CastMember> = emptyList()
 )

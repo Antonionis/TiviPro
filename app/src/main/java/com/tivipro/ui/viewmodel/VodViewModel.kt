@@ -164,12 +164,12 @@ class VodViewModel(
         }
     }
 
-    fun markMovieWatched(movieId: String) {
-        repository.markWatched(movieId)
+    fun markMovieWatched(movie: VodMovie) {
+        repository.markWatched(movie.id)
     }
 
-    fun markEpisodeWatched(seriesId: String, episodeId: String) {
-        repository.markEpisodeWatched(seriesId, episodeId)
+    fun markEpisodeWatched(seriesId: String, episode: Episode, seriesTitle: String = "") {
+        repository.markEpisodeWatched(seriesId, episode.id)
     }
 
     fun getNextUnwatchedEpisode(seriesId: String, episodes: List<Episode>): Episode? {

@@ -33,35 +33,43 @@ object DeviceManager {
     private const val DEFAULT_SERVER_URL = "https://$MANAGEMENT_SERVER_IP/tivipro/api.php"
 
     /**
-     * Obtiene o genera el ID único de instalación asociado a este dispositivo (6 caracteres).
+     * Obtiene el ID único y permanente del dispositivo (6 caracteres).
+     * Calculado de forma determinista usando el hardware del dispositivo para que
+     * PERMANEZCA SIEMPRE EL MISMO tras desinstalar, reinstalar o actualizar la app.
      */
     fun getDeviceId(context: Context): String {
         val prefs = context.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)
         var id = prefs.getString("device_id", "")
-        if (id.isNullOrBlank() || id.length != 6) {
-            val androidId = try {
-                Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
-            } catch (_: Exception) { null }
-
-            val rawSeed = if (!androidId.isNullOrBlank() && androidId != "9774d56d682e549c") {
-                androidId
-            } else {
-                UUID.randomUUID().toString().replace("-", "")
-            }
-
-            val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-            val hash = kotlin.math.abs(rawSeed.hashCode().toLong())
-            val sb = StringBuilder()
-            var seed = hash
-            for (i in 0 until 6) {
-                val idx = ((seed + i * 31) % chars.length).toInt()
-                sb.append(chars[idx])
-                seed /= 7
-            }
-            id = sb.toString().uppercase()
-            prefs.edit().putString("device_id", id).apply()
+        if (!id.isNullOrBlank() && id.length == 6) {
+            return id.uppercase()
         }
-        return id.uppercase()
+
+        // 1. Obtener Android ID de hardware
+        val androidId = try {
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+        } catch (_: Exception) { null }
+
+        // 2. Construir semilla de hardware determinista única del dispositivo físico
+        val hwFingerprint = "${Build.BOARD}_${Build.BRAND}_${Build.DEVICE}_${Build.HARDWARE}_${Build.MANUFACTURER}_${Build.MODEL}_${Build.PRODUCT}"
+        val rawSeed = if (!androidId.isNullOrBlank() && androidId != "9774d56d682e549c" && androidId != "unknown") {
+            "$androidId-$hwFingerprint"
+        } else {
+            hwFingerprint
+        }
+
+        // 3. Generar código de 6 caracteres alfanuméricos 100% determinista
+        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val hash = kotlin.math.abs(rawSeed.hashCode().toLong() xor (rawSeed.length.toLong() * 31L))
+        val sb = StringBuilder()
+        var seed = hash
+        for (i in 0 until 6) {
+            val idx = ((seed + i * 31L) % chars.length).toInt()
+            sb.append(chars[idx])
+            seed /= 7L
+        }
+        id = sb.toString().uppercase()
+        prefs.edit().putString("device_id", id).apply()
+        return id
     }
 
     private fun parseJsonBoolean(json: JSONObject, vararg keys: String): Boolean {
@@ -103,8 +111,21 @@ object DeviceManager {
         val prefsDevice = context.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)
         val prefsSession = context.getSharedPreferences("tivipro_session", Context.MODE_PRIVATE)
 
+        // Registrar/actualizar fecha y hora del último uso en panel.php
+        try {
+            val panelUrl = "https://tivipro.duckdns.org/tivipro/panel.php?api_check=1&device_id=$deviceId"
+            val client = NetworkModule.getOkHttpClient()
+            val req = Request.Builder().url(panelUrl).get().header("User-Agent", "TiviPro-App").build()
+            client.newCall(req).enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {}
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) { response.close() }
+            })
+        } catch (_: Exception) {}
+
         val urls = listOf(
-            "http://$MANAGEMENT_SERVER_IP/tivipro/api.php"
+            "https://tivipro.duckdns.org/tivipro/api.php",
+            "https://$MANAGEMENT_SERVER_IP/tivipro/api.php",
+            "http://84.235.239.152/tivipro/api.php"
         )
 
         for (urlStr in urls) {
@@ -144,7 +165,7 @@ object DeviceManager {
                         val jsonStr = responseText.substring(firstBrace, lastBrace + 1)
                         val json = JSONObject(jsonStr)
 
-                        val serverIsPremium = parseJsonBoolean(json, "es_premium", "premium", "is_premium", "esPremium")
+                        val serverIsPremium = parseJsonBoolean(json, "es_premium", "premium", "is_premium", "esPremium", "vip", "activo")
                         val isBlocked = parseJsonBoolean(json, "bloqueado", "blocked", "is_blocked", "isBlocked", "banned")
                         val effectiveIsPremium = serverIsPremium
 
@@ -156,8 +177,14 @@ object DeviceManager {
                         val expectedToken = "active_${deviceId.hashCode()}"
                         val tokenToSave = if (effectiveIsPremium) expectedToken else "inactive"
                         
-                        prefsDevice.edit().putString("p_status_v2", tokenToSave).apply()
-                        prefsSession.edit().putString("p_status_v2", tokenToSave).apply()
+                        prefsDevice.edit()
+                            .putString("p_status_v2", tokenToSave)
+                            .putBoolean("is_premium", effectiveIsPremium)
+                            .apply()
+                        prefsSession.edit()
+                            .putString("p_status_v2", tokenToSave)
+                            .putBoolean("is_premium", effectiveIsPremium)
+                            .apply()
 
                         return@withContext DeviceLicenseStatus(
                             isBlocked = isBlocked,

@@ -28,11 +28,7 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {}
         enableEdgeToEdge()
 
-        try {
-            val windowInsetsController = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-            windowInsetsController.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            windowInsetsController.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-        } catch (_: Exception) {}
+        hideSystemUi()
 
         // Llamar a la verificación del dispositivo al abrir la app
         verificarDispositivo()
@@ -40,6 +36,21 @@ class MainActivity : ComponentActivity() {
         setContent {
             TiviProApp(modifier = Modifier.fillMaxSize())
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            hideSystemUi()
+        }
+    }
+
+    private fun hideSystemUi() {
+        try {
+            val windowInsetsController = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+            windowInsetsController.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            windowInsetsController.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        } catch (_: Exception) {}
     }
 
     fun verificarDispositivo() {

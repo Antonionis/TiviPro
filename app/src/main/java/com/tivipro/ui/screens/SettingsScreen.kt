@@ -37,9 +37,14 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -47,6 +52,7 @@ import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.ListAlt
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Schedule
@@ -124,7 +130,7 @@ fun SettingsScreen(
         try {
             val status = com.tivipro.data.network.DeviceManager.verificarDispositivo(context)
             viewModel.repository.setPremiumStatus(status.isPremium)
-            if (!status.isPremium) {
+            if (!viewModel.repository.isPremium.value) {
                 val playlists = viewModel.repository.getSavedPlaylists()
                 val active = playlists.firstOrNull { it.isActive }
                 if (active != null) {
@@ -363,6 +369,8 @@ fun SettingsScreen(
                 }
             }
         }
+
+
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -1822,7 +1830,8 @@ fun AboutInstructionsDialog(
                     // Instruction Items List
                     val instructions = remember {
                         listOf(
-                            "⚡ Salto rápido al primer y último canal" to "Al pulsar dos veces rápido hacia Arriba (▲) o hacia Abajo (▼) en la lista de canales (doble toque en la cruceta D-Pad o teclado), la lista salta instantáneamente al primer o al último canal.",
+                            "⚡ Salto de 10 canales con doble toque" to "Al pulsar dos veces rápido hacia Arriba (▲) o hacia Abajo (▼) en la lista de canales (doble toque en la cruceta D-Pad o teclado), la lista salta automáticamente 10 elementos dentro de la categoría activa (ejemplo: del canal 4 al 14).",
+                            "📺 Guía de canales durante la reproducción" to "Durante la emisión de TV en directo, al pulsar la tecla OK / Enter en el mando o tocar la pantalla, se despliega el menú lateral superpuesto de canales con tu canal activo enfocado sin detener la emisión del video.",
                             "⭐ Marcado rápido de Favoritos" to "Mueve la cruceta D-Pad hacia la Derecha (►) desde la tarjeta del canal para enfocar el botón de corazón y presiona OK para marcarlo o desmarcarlo de Favoritos.",
                             "🔔 Alertas de eventos deportivos por Telegram" to "Abre la web mediante el código QR y sigue estos pasos:\n1. Inicia conversación con @tivipro_bot y pulsa INICIAR.\n2. Consulta tu ID numérico en @userinfobot, pulsa INICIAR y copia el ID.\n3. Introduce tu ID en la web y pulsa guardar para vincularlo a TiviPro.",
                             "👁️ Orden y visibilidad de categorías" to "En Gestión de Categorías: usa las flechas dobles (⏫ / ⏬) para enviar la categoría al principio o al final de la lista, las flechas simples (↑ / ↓) para subir o bajar un solo elemento, y el botón Visible/Oculta para mostrar u ocultar la categoría.",

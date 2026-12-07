@@ -82,13 +82,17 @@ interface DataRepository {
     suspend fun getEpgForChannel(channelId: String, streamId: String? = null, forceProvider: Boolean = false): List<EpgProgram>
     suspend fun getSportsEvents(): List<SportsEvent>
 
-    fun searchContent(query: String): SearchResult
+    suspend fun searchContent(query: String): SearchResult
     fun toggleFavoriteChannel(channelId: String)
     fun toggleFavoriteMovie(movieId: String)
     fun toggleFavoriteSeries(seriesId: String)
     fun getFavoriteChannels(): List<LiveChannel>
     fun getFavoriteMovies(): List<VodMovie>
     fun getFavoriteSeries(): List<Series>
+
+    fun addRecentChannel(channelId: String)
+    fun getRecentChannels(): List<LiveChannel>
+    fun clearRecentChannels()
 
     fun markWatched(id: String)
     fun isWatched(id: String): Boolean
@@ -208,31 +212,47 @@ class DataRepositoryImpl(
     }
 
     private val _isPremium = MutableStateFlow<Boolean>(
-        prefs?.getBoolean("is_premium", false) == true ||
-        appContext?.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)?.getBoolean("is_premium", false) == true ||
-        isTrialActive(appContext)
+        run {
+            val deviceId = appContext?.let { com.tivipro.data.network.DeviceManager.getDeviceId(it) } ?: ""
+            val expectedToken = if (deviceId.isNotBlank()) "active_${deviceId.hashCode()}" else ""
+            val devToken = appContext?.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)?.getString("p_status_v2", "") ?: ""
+            val sesToken = prefs?.getString("p_status_v2", "") ?: ""
+            val isTokenValid = (devToken == expectedToken && expectedToken.isNotBlank()) || (sesToken == expectedToken && expectedToken.isNotBlank())
+
+            prefs?.getBoolean("is_premium", false) == true ||
+            appContext?.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)?.getBoolean("is_premium", false) == true ||
+            isTokenValid ||
+            isTrialActive(appContext)
+        }
     )
     override val isPremium: StateFlow<Boolean> = _isPremium.asStateFlow()
 
     override fun setPremiumStatus(isPremium: Boolean) {
-        _isPremium.value = isPremium
-        prefs?.edit()?.putBoolean("is_premium", isPremium)?.apply()
+        val effectiveIsPremium = isPremium || isTrialActive(appContext)
+        _isPremium.value = effectiveIsPremium
+        val deviceId = appContext?.let { com.tivipro.data.network.DeviceManager.getDeviceId(it) } ?: ""
+        val expectedToken = if (deviceId.isNotBlank()) "active_${deviceId.hashCode()}" else ""
+        val tokenToSave = if (isPremium) expectedToken else "inactive"
+
+        prefs?.edit()
+            ?.putBoolean("is_premium", isPremium)
+            ?.putString("p_status_v2", tokenToSave)
+            ?.apply()
         try {
-            appContext?.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)?.edit()?.putBoolean("is_premium", isPremium)?.apply()
+            appContext?.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)
+                ?.edit()
+                ?.putBoolean("is_premium", isPremium)
+                ?.putString("p_status_v2", tokenToSave)
+                ?.apply()
         } catch (_: Exception) {}
 
-        if (!isPremium) {
+        if (!effectiveIsPremium) {
             saveCategoryOrder(emptyList())
             val currentList = getSavedPlaylists()
             if (currentList.size > 1) {
                 val active = currentList.firstOrNull { it.isActive } ?: currentList.firstOrNull()
                 if (active != null) {
                     persistPlaylists(listOf(active.copy(isActive = true)))
-                }
-            }
-            appContext?.let { ctx ->
-                if (com.tivipro.data.network.TelegramAlertManager.isConfigured(ctx)) {
-                    com.tivipro.data.network.TelegramAlertManager.clearTelegramConfig(ctx)
                 }
             }
         }
@@ -1163,15 +1183,42 @@ class DataRepositoryImpl(
         sportsRepository.getSportsEvents(channels)
     }
 
-    override fun searchContent(query: String): SearchResult {
-        if (query.isBlank()) return SearchResult()
+    override suspend fun searchContent(query: String): SearchResult = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext SearchResult()
         val q = query.trim().lowercase()
 
-        val matchingChannels = xtreamLiveChannels.filter { it.name.lowercase().contains(q) }
-        val matchingMovies = xtreamVodMovies.filter { it.name.lowercase().contains(q) || it.description?.lowercase()?.contains(q) == true }
-        val matchingSeries = xtreamSeriesList.filter { it.name.lowercase().contains(q) || it.overview?.lowercase()?.contains(q) == true }
+        val movies = getVodMovies(null)
+        val series = getSeriesList(null)
+        val channels = getLiveChannels(null)
 
-        return SearchResult(
+        fun cleanTitle(raw: String): String {
+            var title = raw.trim()
+            title = title.replace(Regex("""(?i)^\s*\[?[a-z0-9_ -]{2,6}\]?\s*\|\s*"""), "")
+            title = title.replace(Regex("""(?i)^\s*es\s*\|\s*"""), "")
+            title = title.replace(Regex("""(?i)\s*[-–—]\s*[({\[]?\d{4}[)}\]]?\s*$"""), "")
+            title = title.replace(Regex("""(?i)\s*[({\[]\d{4}[)}\]]\s*$"""), "")
+            title = title.replace(Regex("""(?i)\s*[({\[]?\s*(?:4k|fhd|hd|sd|uhd|hdr|1080p|720p|castellano|español|latino|dual|multi|subtitulado|sub)[)}\]]?\s*$"""), "")
+            return title.trim().lowercase()
+        }
+
+        val cleanQ = cleanTitle(query)
+
+        val matchingChannels = channels.filter { ch ->
+            val cName = cleanTitle(ch.name)
+            cName.contains(cleanQ) || cleanQ.contains(cName) || ch.name.lowercase().contains(q)
+        }
+
+        val matchingMovies = movies.filter { m ->
+            val cName = cleanTitle(m.name)
+            cName.contains(cleanQ) || cleanQ.contains(cName) || m.name.lowercase().contains(q) || m.description?.lowercase()?.contains(q) == true
+        }
+
+        val matchingSeries = series.filter { s ->
+            val cName = cleanTitle(s.name)
+            cName.contains(cleanQ) || cleanQ.contains(cName) || s.name.lowercase().contains(q) || s.overview?.lowercase()?.contains(q) == true
+        }
+
+        SearchResult(
             channels = matchingChannels,
             movies = matchingMovies,
             series = matchingSeries
@@ -1218,6 +1265,33 @@ class DataRepositoryImpl(
     override fun getFavoriteSeries(): List<Series> {
         return xtreamSeriesList.filter { favoriteSeriesIds.contains(it.id) }
             .map { it.copy(isFavorite = true) }
+    }
+
+    private val recentChannelIds = mutableListOf<String>().apply {
+        val raw = prefs?.getString("recent_channel_ids_csv", "") ?: ""
+        if (raw.isNotBlank()) {
+            addAll(raw.split(",").filter { it.isNotBlank() })
+        }
+    }
+
+    override fun addRecentChannel(channelId: String) {
+        if (channelId.isBlank()) return
+        recentChannelIds.remove(channelId)
+        recentChannelIds.add(0, channelId)
+        while (recentChannelIds.size > 5) {
+            recentChannelIds.removeAt(recentChannelIds.size - 1)
+        }
+        prefs?.edit()?.putString("recent_channel_ids_csv", recentChannelIds.joinToString(","))?.apply()
+    }
+
+    override fun getRecentChannels(): List<LiveChannel> {
+        val channels = xtreamLiveChannels
+        return recentChannelIds.mapNotNull { id -> channels.firstOrNull { it.id == id } }
+    }
+
+    override fun clearRecentChannels() {
+        recentChannelIds.clear()
+        prefs?.edit()?.remove("recent_channel_ids_csv")?.apply()
     }
 
     private val watchedItemIds = mutableSetOf<String>().apply {
