@@ -66,7 +66,8 @@ object TmdbHelper {
         val logoPath: String? = null,
         val genres: String? = null,
         val releaseDate: String? = null,
-        val certification: String? = null
+        val certification: String? = null,
+        val cast: List<CastMember> = emptyList()
     )
 
     data class TmdbPersonDetail(
@@ -467,8 +468,8 @@ object TmdbHelper {
 
             if (tvId == 0) return@withContext null
 
-            // 2. Fetch TV Series Details & Images (including transparent logo)
-            val detailUrl = "https://api.themoviedb.org/3/tv/$tvId?api_key=$TMDB_API_KEY&append_to_response=images,content_ratings&language=es-ES"
+            // 2. Fetch TV Series Details & Images (including transparent logo & credits/cast)
+            val detailUrl = "https://api.themoviedb.org/3/tv/$tvId?api_key=$TMDB_API_KEY&append_to_response=images,content_ratings,credits&language=es-ES"
             val detailRequest = Request.Builder().url(detailUrl).build()
 
             client.newCall(detailRequest).execute().use { response ->
@@ -540,6 +541,26 @@ object TmdbHelper {
                     }
                 }
 
+                // Extract Cast List for Series
+                val castList = mutableListOf<CastMember>()
+                val creditsObj = json.optJSONObject("credits")
+                val castArr = creditsObj?.optJSONArray("cast")
+                if (castArr != null) {
+                    for (i in 0 until minOf(castArr.length(), 15)) {
+                        val c = castArr.getJSONObject(i)
+                        val name = c.optString("name", "")
+                        val character = c.optString("character", "")
+                        val profilePath = c.optString("profile_path", "")
+                        val profileUrl = if (profilePath.isNotBlank() && profilePath != "null") {
+                            if (profilePath.startsWith("http")) profilePath else "https://image.tmdb.org/t/p/w300$profilePath"
+                        } else null
+
+                        if (name.isNotBlank()) {
+                            castList.add(CastMember(name = name, role = if (character.isNotBlank()) character else null, profileUrl = profileUrl))
+                        }
+                    }
+                }
+
                 TmdbSeriesDetail(
                     overview = if (overview.isNotBlank()) overview else null,
                     rating = ratingVal,
@@ -548,7 +569,8 @@ object TmdbHelper {
                     logoPath = logoUrl,
                     genres = genresStr,
                     releaseDate = if (firstAirDate.isNotBlank()) firstAirDate else null,
-                    certification = certStr
+                    certification = certStr,
+                    cast = castList
                 )
             }
         } catch (_: Exception) {
@@ -566,7 +588,8 @@ object TmdbHelper {
             logoUrl = detail.logoPath ?: series.logoUrl,
             releaseDate = detail.releaseDate ?: series.releaseDate,
             genres = detail.genres ?: series.genres,
-            certification = detail.certification ?: series.certification
+            certification = detail.certification ?: series.certification,
+            cast = if (detail.cast.isNotEmpty()) detail.cast else series.cast
         )
     }
 }

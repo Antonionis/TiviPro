@@ -11,6 +11,11 @@ object QrCodeGenerator {
     fun getQrCodeUrl(urlText: String, size: Int = 350): String {
         val encoded = try {
             java.net.URLEncoder.encode(urlText, "UTF-8")
+                .replace("%3A", ":")
+                .replace("%2F", "/")
+                .replace("%3F", "?")
+                .replace("%3D", "=")
+                .replace("%26", "&")
         } catch (_: Exception) { urlText }
         return "https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&margin=10&data=$encoded"
     }

@@ -173,7 +173,7 @@ fun PlayerScreen(
     // Load Live Channels & EPG if Live TV stream
     LaunchedEffect(playbackTarget) {
         if (playbackTarget.isLive) {
-            val channels = repository.getLiveChannels(playbackTarget.categoryId)
+            val channels = repository.getLiveChannels(null)
             val categories = repository.getLiveCategories()
             liveChannels = channels
             liveCategories = categories
@@ -182,9 +182,15 @@ fun PlayerScreen(
             if (foundIdx >= 0) {
                 currentChannelIndex = foundIdx
                 currentChannel = channels[foundIdx]
-                val epg = repository.getEpgForChannel(channels[foundIdx].id, channels[foundIdx].epgId)
-                epgPrograms = epg
             }
+        }
+    }
+
+    // Load EPG for current channel whenever it changes
+    LaunchedEffect(currentChannel?.id) {
+        currentChannel?.let { ch ->
+            val epg = repository.getEpgForChannel(ch.id, ch.epgId)
+            epgPrograms = epg
         }
     }
 
@@ -377,7 +383,6 @@ fun PlayerScreen(
         currentStreamSubTitle = "TV EN DIRECTO • Canal ${ch.channelNumber ?: (clampedIndex + 1)}"
         currentStreamLogoUrl = ch.iconUrl
         currentStreamUrl = ch.streamUrl
-        toastMessage = "Cambiado a: ${ch.name}"
 
         try {
             exoPlayer.stop()
@@ -428,6 +433,19 @@ fun PlayerScreen(
                 val isRightKey = event.key == Key.DirectionRight || keyCode == 22 || keyCode == 90
 
                 if (event.type == KeyEventType.KeyDown) {
+                    if (isDrawerOpen) {
+                        if (event.key == Key.Back) {
+                            isDrawerOpen = false
+                            return@onKeyEvent true
+                        }
+                        return@onKeyEvent false
+                    }
+
+                    if (isSelectionKey && playbackTarget.isLive) {
+                        isDrawerOpen = !isDrawerOpen
+                        return@onKeyEvent true
+                    }
+
                     if (isMenuKey) {
                         triggerInteraction()
                         return@onKeyEvent true
@@ -537,7 +555,9 @@ fun PlayerScreen(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
-                if (isControlsVisible) {
+                if (playbackTarget.isLive) {
+                    isDrawerOpen = !isDrawerOpen
+                } else if (isControlsVisible) {
                     isControlsVisible = false
                 } else {
                     triggerInteraction()

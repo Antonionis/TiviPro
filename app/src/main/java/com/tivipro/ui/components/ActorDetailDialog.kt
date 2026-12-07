@@ -78,7 +78,6 @@ private fun formatDateDdMmYyyy(rawDate: String?): String? {
 fun ActorDetailDialog(
     castMember: CastMember,
     onDismiss: () -> Unit,
-    onMediaClick: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var personDetail by remember { mutableStateOf<TmdbHelper.TmdbPersonDetail?>(null) }
@@ -100,7 +99,8 @@ fun ActorDetailDialog(
                 .fillMaxWidth(0.88f)
                 .fillMaxHeight(0.85f)
                 .clip(RoundedCornerShape(20.dp)),
-            color = SurfaceDark
+            color = SurfaceDark,
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF3B3E5C))
         ) {
             BoxWithConstraints {
                 val isCompactHeight = maxHeight < 500.dp
@@ -126,6 +126,7 @@ fun ActorDetailDialog(
                                     model = photoUrl,
                                     contentDescription = castMember.name,
                                     contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter,
                                     modifier = Modifier
                                         .width(if (isCompactHeight) 64.dp else 85.dp)
                                         .height(if (isCompactHeight) 88.dp else 115.dp)
@@ -237,11 +238,9 @@ fun ActorDetailDialog(
                                     ) {
                                         itemsIndexed(movies) { index, m ->
                                             FocusableCard(
-                                                onClick = {
-                                                    onMediaClick?.invoke(m.title)
-                                                },
+                                                onClick = {},
                                                 shape = RoundedCornerShape(8.dp),
-                                                colors = CardDefaults.cardColors(containerColor = Color(0xFF161726)),
+                                                colors = CardDefaults.cardColors(containerColor = SurfaceDarkCard),
                                                 modifier = Modifier
                                                     .width(95.dp)
                                                     .then(if (index == 0) Modifier.focusRequester(firstKnownForFocusRequester) else Modifier)
