@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Pause
@@ -400,163 +401,165 @@ fun PlayerControls(
 
                 var focusedControlLabel by remember { mutableStateOf<String?>(null) }
 
-                // Center Controls
-                Column(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                // Center Controls (Only for Movies/Series VOD)
+                if (!isLive) {
+                    Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Previous (Skip 10 mins back)
-                        FocusableCard(
-                            onClick = {
-                                onSeekTo((currentPositionMs - 600_000L).coerceAtLeast(0L))
-                            },
-                            shape = CircleShape,
-                            colors = CardDefaults.cardColors(containerColor = SurfaceDarkCard),
-                            modifier = Modifier
-                                .focusRequester(previousFocusRequester)
-                                .onFocusChanged { state ->
-                                    if (state.isFocused) focusedControlLabel = "Retroceder 10 minutos"
-                                }
-                                .focusProperties {
-                                    right = rewindFocusRequester
-                                }
-                                .size(44.dp)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SkipPrevious,
-                                    contentDescription = "Retroceder 10 min",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                            // Previous (Skip 10 mins back)
+                            FocusableCard(
+                                onClick = {
+                                    onSeekTo((currentPositionMs - 600_000L).coerceAtLeast(0L))
+                                },
+                                shape = CircleShape,
+                                colors = CardDefaults.cardColors(containerColor = SurfaceDarkCard),
+                                modifier = Modifier
+                                    .focusRequester(previousFocusRequester)
+                                    .onFocusChanged { state ->
+                                        if (state.isFocused) focusedControlLabel = "Retroceder 10 minutos"
+                                    }
+                                    .focusProperties {
+                                        right = rewindFocusRequester
+                                    }
+                                    .size(44.dp)
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SkipPrevious,
+                                        contentDescription = "Retroceder 10 min",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+
+                            // Rewind 10s
+                            FocusableCard(
+                                onClick = onRewind10s,
+                                shape = CircleShape,
+                                colors = CardDefaults.cardColors(containerColor = SurfaceDarkCard),
+                                modifier = Modifier
+                                    .focusRequester(rewindFocusRequester)
+                                    .onFocusChanged { state ->
+                                        if (state.isFocused) focusedControlLabel = "Retroceder 10 segundos"
+                                    }
+                                    .focusProperties {
+                                        left = previousFocusRequester
+                                        right = playPauseFocusRequester
+                                    }
+                                    .size(44.dp)
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Replay10,
+                                        contentDescription = "Retroceder 10s",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+
+                            // Large Play / Pause Button
+                            FocusableCard(
+                                onClick = onPlayPauseToggle,
+                                shape = CircleShape,
+                                colors = CardDefaults.cardColors(containerColor = OrangePrimary),
+                                modifier = Modifier
+                                    .focusRequester(playPauseFocusRequester)
+                                    .onFocusChanged { state ->
+                                        if (state.isFocused) focusedControlLabel = if (isPlaying) "Pausar" else "Reproducir"
+                                    }
+                                    .focusProperties {
+                                        left = rewindFocusRequester
+                                        right = forwardFocusRequester
+                                    }
+                                    .size(64.dp)
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (isPlaying) "Pausar" else "Reproducir",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(38.dp)
+                                    )
+                                }
+                            }
+
+                            // Fast Forward 10s
+                            FocusableCard(
+                                onClick = onForward10s,
+                                shape = CircleShape,
+                                colors = CardDefaults.cardColors(containerColor = SurfaceDarkCard),
+                                modifier = Modifier
+                                    .focusRequester(forwardFocusRequester)
+                                    .onFocusChanged { state ->
+                                        if (state.isFocused) focusedControlLabel = "Adelantar 10 segundos"
+                                    }
+                                    .focusProperties {
+                                        left = playPauseFocusRequester
+                                        right = skipNextFocusRequester
+                                    }
+                                    .size(44.dp)
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Forward10,
+                                        contentDescription = "Adelantar 10s",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+
+                            // Next (Skip 10 mins forward)
+                            FocusableCard(
+                                onClick = {
+                                    onSeekTo((currentPositionMs + 600_000L).coerceAtMost(durationMs))
+                                },
+                                shape = CircleShape,
+                                colors = CardDefaults.cardColors(containerColor = SurfaceDarkCard),
+                                modifier = Modifier
+                                    .focusRequester(skipNextFocusRequester)
+                                    .onFocusChanged { state ->
+                                        if (state.isFocused) focusedControlLabel = "Adelantar 10 minutos"
+                                    }
+                                    .focusProperties {
+                                        left = forwardFocusRequester
+                                    }
+                                    .size(44.dp)
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SkipNext,
+                                        contentDescription = "Adelantar 10 min",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
                             }
                         }
 
-                        // Rewind 10s
-                        FocusableCard(
-                            onClick = onRewind10s,
-                            shape = CircleShape,
-                            colors = CardDefaults.cardColors(containerColor = SurfaceDarkCard),
-                            modifier = Modifier
-                                .focusRequester(rewindFocusRequester)
-                                .onFocusChanged { state ->
-                                    if (state.isFocused) focusedControlLabel = "Retroceder 10 segundos"
-                                }
-                                .focusProperties {
-                                    left = previousFocusRequester
-                                    right = playPauseFocusRequester
-                                }
-                                .size(44.dp)
-                        ) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Replay10,
-                                    contentDescription = "Retroceder 10s",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
+                        // OSD Action Label for Preselected/Focused Control Button
+                        if (!focusedControlLabel.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                color = Color(0xDD0A122C),
+                                shape = RoundedCornerShape(10.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, OrangeGlow)
+                            ) {
+                                Text(
+                                    text = focusedControlLabel!!,
+                                    color = Color.White,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                                 )
                             }
-                        }
-
-                        // Large Play / Pause Button
-                        FocusableCard(
-                            onClick = onPlayPauseToggle,
-                            shape = CircleShape,
-                            colors = CardDefaults.cardColors(containerColor = OrangePrimary),
-                            modifier = Modifier
-                                .focusRequester(playPauseFocusRequester)
-                                .onFocusChanged { state ->
-                                    if (state.isFocused) focusedControlLabel = if (isPlaying) "Pausar" else "Reproducir"
-                                }
-                                .focusProperties {
-                                    left = rewindFocusRequester
-                                    right = forwardFocusRequester
-                                }
-                                .size(64.dp)
-                        ) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (isPlaying) "Pausar" else "Reproducir",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(38.dp)
-                                )
-                            }
-                        }
-
-                        // Fast Forward 10s
-                        FocusableCard(
-                            onClick = onForward10s,
-                            shape = CircleShape,
-                            colors = CardDefaults.cardColors(containerColor = SurfaceDarkCard),
-                            modifier = Modifier
-                                .focusRequester(forwardFocusRequester)
-                                .onFocusChanged { state ->
-                                    if (state.isFocused) focusedControlLabel = "Adelantar 10 segundos"
-                                }
-                                .focusProperties {
-                                    left = playPauseFocusRequester
-                                    right = skipNextFocusRequester
-                                }
-                                .size(44.dp)
-                        ) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Forward10,
-                                    contentDescription = "Adelantar 10s",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-
-                        // Next (Skip 10 mins forward)
-                        FocusableCard(
-                            onClick = {
-                                onSeekTo((currentPositionMs + 600_000L).coerceAtMost(durationMs))
-                            },
-                            shape = CircleShape,
-                            colors = CardDefaults.cardColors(containerColor = SurfaceDarkCard),
-                            modifier = Modifier
-                                .focusRequester(skipNextFocusRequester)
-                                .onFocusChanged { state ->
-                                    if (state.isFocused) focusedControlLabel = "Adelantar 10 minutos"
-                                }
-                                .focusProperties {
-                                    left = forwardFocusRequester
-                                }
-                                .size(44.dp)
-                        ) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SkipNext,
-                                    contentDescription = "Adelantar 10 min",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // OSD Action Label for Preselected/Focused Control Button
-                    if (!focusedControlLabel.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Surface(
-                            color = Color(0xDD0A122C),
-                            shape = RoundedCornerShape(10.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, OrangeGlow)
-                        ) {
-                            Text(
-                                text = focusedControlLabel!!,
-                                color = Color.White,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                            )
                         }
                     }
                 }
@@ -603,37 +606,6 @@ fun PlayerControls(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Start
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(StatusSuccess)
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = "TRANSMISIÓN EN VIVO",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = DarkBackground
-                                    )
-                                }
-                            }
-                        }
                     }
 
                     // Action Buttons Row
@@ -642,30 +614,8 @@ fun PlayerControls(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Left actions: EPG Drawer toggle
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (isLive) {
-                                FocusableCard(
-                                    onClick = onToggleDrawer,
-                                    shape = RoundedCornerShape(8.dp),
-                                    colors = CardDefaults.cardColors(containerColor = SurfaceDarkCard)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Tv,
-                                            contentDescription = "Guía de Canales",
-                                            tint = OrangePrimary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text("CANALES", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        }
+                        // Left actions
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {}
 
                         // Right actions: Aspect Ratio, Audio/Subtitles, Quality
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

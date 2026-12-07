@@ -59,13 +59,14 @@ object UpdateManager {
             8
         }
 
-        // Try 1: Primary version.json from GitHub main branch
+        // Try 1: Primary version.json from GitHub main branch (with cache buster)
         try {
-            val rawVersionUrl = "https://raw.githubusercontent.com/Antonionis/TiviPro/main/version.json"
+            val rawVersionUrl = "https://raw.githubusercontent.com/Antonionis/TiviPro/main/version.json?t=${System.currentTimeMillis()}"
             val request = Request.Builder()
                 .url(rawVersionUrl)
                 .header("User-Agent", "TiviPro-App")
-                .header("Cache-Control", "no-cache, no-store")
+                .header("Cache-Control", "no-cache, no-store, must-revalidate")
+                .header("Pragma", "no-cache")
                 .build()
 
             client.newCall(request).execute().use { response ->
@@ -93,11 +94,13 @@ object UpdateManager {
 
         // Try 2: GitHub Releases API
         try {
+            val releasesUrl = "$GITHUB_RELEASES_API_URL?t=${System.currentTimeMillis()}"
             val request = Request.Builder()
-                .url(GITHUB_RELEASES_API_URL)
+                .url(releasesUrl)
                 .header("User-Agent", "TiviPro-App")
                 .header("Accept", "application/vnd.github+json")
-                .header("Cache-Control", "no-cache, no-store")
+                .header("Cache-Control", "no-cache, no-store, must-revalidate")
+                .header("Pragma", "no-cache")
                 .build()
 
             client.newCall(request).execute().use { response ->
@@ -160,26 +163,22 @@ object UpdateManager {
                 pInfo.versionCode
             }
         } catch (_: Exception) {
-            9
+            10
         }
 
         val localV19Changelog = "🚀 TiviPro v$currentVersionName - Novedades y Mejoras Principales\n\n" +
-                "✨ Rediseño de la Pantalla Principal:\n" +
-                "• Nueva interfaz limpia y moderna con portadas en alta definición y accesos directos optimizados a TV, Cine, Series, Deportes y Diferido.\n" +
-                "• Botón de Ajustes ubicado de forma accesible en el encabezado superior junto al perfil de usuario.\n\n" +
-                "🔍 Búsqueda Independiente en Tiempo Real:\n" +
-                "• Buscadores dedicados e independientes dentro de las secciones de Cine, Series y TV en Directo con filtrado ultrarrápido y fluido al teclear.\n\n" +
-                "🎬 Experiencia Cinemática en Cine y Series:\n" +
-                "• Despliegue automático de portadas, sinopsis de TMDb, logos oficiales transparentes en PNG y tarjetas del reparto técnico.\n" +
-                "• Fichas interactivas de los actores con biografía completa en español y sección \"Conocido por\".\n" +
-                "• Ficha de detalles con recuadros técnicos informativos: Año de estreno, Géneros y Clasificación por edad oficial.\n" +
-                "• Seguimiento inteligente de reproducción: Marcado de episodios vistos (✓ VISTO) y autoselección del siguiente capítulo pendiente.\n\n" +
-                "▶ Control Avanzado del Reproductor:\n" +
-                "• Avance y retroceso rápido de 10 minutos (botones Skip) y 10 segundos con etiquetas informativas flotantes OSD.\n" +
-                "• Aviso emergente automático a los 30 segundos del final para reproducir el siguiente episodio de la serie.\n" +
-                "• Barra de progreso táctil y fluida para desplazar el video al minuto exacto deseado.\n\n" +
-                "⚽ Alertas Deportivas por Telegram:\n" +
-                "• Programación automática de avisos de eventos deportivos a través del Bot de Telegram para recibir alertas en tu teléfono 10 minutos antes del partido, incluso con la TV apagada."
+                "📺 TV en Directo y Previsualización 16:9:\n" +
+                "• Mini-Reproductor de TV en tiempo real con proporción 16:9 ajustada y tamaño compacto.\n" +
+                "• Previsualización silenciosa en la guía EPG: 1º Toque/OK en un canal activa la minipantalla; 2º Toque abre a pantalla completa.\n" +
+                "• La emisión del canal se mantiene fija mientras navegas libremente por la lista y la guía EPG de otros canales.\n\n" +
+                "🎬 Fondo Cinematográfico TMDB Completo:\n" +
+                "• Fondo de imagen Fanart/Backdrop a pantalla completa sin cortes en Fichas de Películas y Series.\n" +
+                "• Fusión con doble gradiente horizontal y vertical para máxima legibilidad y estética profesional.\n" +
+                "• Espaciado generoso entre el logotipo PNG y los datos técnicos (Año, Género, Clasificación, Rating).\n" +
+                "• Muestra automáticamente el título formateado en texto en caso de no existir logotipo.\n\n" +
+                "👥 Reparto Principal y Encuadre Facial de Actores:\n" +
+                "• Reencuadre y alineación superior (TopCenter) en las fotografías de actores para evitar cortes de cabeza.\n" +
+                "• Nuevo botón 'REPARTO' en Series con vista completa de actores, roles y tarjetas de reparto."
 
         val client = NetworkModule.getOkHttpClient()
 

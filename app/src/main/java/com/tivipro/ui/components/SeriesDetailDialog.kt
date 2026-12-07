@@ -23,12 +23,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,6 +42,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.CardDefaults
@@ -52,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,6 +91,14 @@ import com.tivipro.ui.theme.TextMuted
 import com.tivipro.ui.theme.TextSecondary
 import java.util.Locale
 
+private fun cleanSeriesTitle(rawName: String, releaseYear: String? = null): String {
+    var title = rawName.trim()
+    title = title.replace(Regex("""(?i)\s*[-–—]\s*[({\[]?\d{4}[)}\]]?\s*$"""), "")
+    title = title.replace(Regex("""(?i)\s*[({\[]\d{4}[)}\]]\s*$"""), "")
+    title = title.replace(Regex("""(?i)\s*[({\[]?\s*(?:4k|fhd|hd|sd|uhd|hdr|1080p|720p|castellano|español|latino|dual|multi|subtitulado|sub)[)}\]]?\s*$"""), "")
+    return title.trim()
+}
+
 @Composable
 fun SeriesDetailDialog(
     series: Series,
@@ -106,6 +120,12 @@ fun SeriesDetailDialog(
         } else {
             listOf(1)
         }
+    }
+
+    var currentSeries by remember(series) { mutableStateOf(series) }
+    LaunchedEffect(series.id) {
+        val enriched = com.tivipro.data.network.TmdbHelper.enrichSeries(series)
+        currentSeries = enriched
     }
 
     var activeSeasonNum by remember(selectedSeasonNum, seasonsList) {
@@ -146,6 +166,8 @@ fun SeriesDetailDialog(
         com.tivipro.data.repository.DataRepositoryImpl.getInstance(context)
     }
 
+
+
     val targetEp = remember(episodes, series.id) {
         if (episodes.isEmpty()) null
         else {
@@ -179,28 +201,46 @@ fun SeriesDetailDialog(
             val verticalPadding = if (isCompactHeight) 4.dp else 12.dp
 
             Box(modifier = Modifier.fillMaxSize()) {
-                // Background Hero Poster / Backdrop Banner with Gradient Overlay
-                val heroImageUrl = series.backdropUrl?.ifBlank { series.posterUrl } ?: series.posterUrl
-                AsyncImage(
-                    model = heroImageUrl,
-                    contentDescription = series.name,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(if (isCompactHeight) 120.dp else if (isCompactWidth) 220.dp else 320.dp)
-                )
+                // Background Hero Poster / Backdrop Banner with Gradient Overlay (TMDB Fullscreen Style)
+                val heroImageUrl = currentSeries.backdropUrl?.ifBlank { currentSeries.posterUrl } ?: currentSeries.posterUrl
+                if (!heroImageUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = heroImageUrl,
+                        contentDescription = currentSeries.name,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopEnd,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(0.38f)
+                    )
+                }
 
-                // Dark gradient overlay for readability
+                // TMDB Horizontal Gradient Overlay (Dark/Opaque on Left for text legibility, blending to backdrop on Right)
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(if (isCompactHeight) 130.dp else if (isCompactWidth) 240.dp else 340.dp)
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color(0xFF070A14),
+                                    Color(0xFF070A14).copy(alpha = 0.95f),
+                                    Color(0xFF070A14).copy(alpha = 0.75f),
+                                    Color(0xFF070A14).copy(alpha = 0.40f),
+                                    Color(0xFF070A14).copy(alpha = 0.15f)
+                                )
+                            )
+                        )
+                )
+
+                // TMDB Vertical Gradient Overlay (Transitions smoothly to solid dark at the bottom for episode cards)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color(0x99070A14),
-                                    Color(0xE6070A14),
+                                    Color(0xFF070A14).copy(alpha = 0.25f),
+                                    Color(0xFF070A14).copy(alpha = 0.65f),
                                     Color(0xFF070A14)
                                 )
                             )
@@ -265,16 +305,28 @@ fun SeriesDetailDialog(
                         verticalAlignment = Alignment.Bottom
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            // Display Logo INSTEAD OF Text Title if available (Matching Movies)
-                            if (!series.logoUrl.isNullOrBlank()) {
+                            // Display Logo or Text Title with generous bottom padding
+                            if (!currentSeries.logoUrl.isNullOrBlank()) {
                                 AsyncImage(
-                                    model = series.logoUrl,
-                                    contentDescription = series.name,
+                                    model = currentSeries.logoUrl,
+                                    contentDescription = currentSeries.name,
                                     contentScale = ContentScale.Fit,
                                     alignment = Alignment.CenterStart,
                                     modifier = Modifier
-                                        .height(if (isCompactHeight) 38.dp else 56.dp)
-                                        .padding(bottom = 4.dp)
+                                        .height(if (isCompactHeight) 42.dp else 62.dp)
+                                        .padding(bottom = 12.dp)
+                                )
+                            } else {
+                                val releaseYear = formatReleaseYear(currentSeries.releaseDate)
+                                val cleanTitle = cleanSeriesTitle(currentSeries.name, releaseYear)
+                                Text(
+                                    text = cleanTitle,
+                                    fontSize = if (isCompactHeight) 20.sp else 26.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(bottom = 10.dp)
                                 )
                             }
 
@@ -380,6 +432,15 @@ fun SeriesDetailDialog(
                             ) {
                                 val firstEp = filteredEpisodes.firstOrNull()
                                 val epToPlay = targetEp ?: firstEp
+                                var showCastDialog by remember { mutableStateOf(false) }
+
+                                if (showCastDialog) {
+                                    SeriesCastDialog(
+                                        series = currentSeries,
+                                        onDismiss = { showCastDialog = false }
+                                    )
+                                }
+
                                 FocusableCard(
                                     onClick = {
                                         if (epToPlay != null) {
@@ -429,6 +490,34 @@ fun SeriesDetailDialog(
                                         )
                                         Text(
                                             text = "VER TRÁILER",
+                                            color = Color.White,
+                                            fontSize = if (isCompactHeight) 10.5.sp else 11.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+
+                                FocusableCard(
+                                    onClick = { showCastDialog = true },
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2B3C))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(
+                                            horizontal = if (isCompactHeight) 8.dp else 12.dp,
+                                            vertical = if (isCompactHeight) 4.dp else 7.dp
+                                        ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.People,
+                                            contentDescription = "Reparto",
+                                            tint = OrangeGlow,
+                                            modifier = Modifier.size(if (isCompactHeight) 13.dp else 15.dp)
+                                        )
+                                        Text(
+                                            text = "REPARTO",
                                             color = Color.White,
                                             fontSize = if (isCompactHeight) 10.5.sp else 11.5.sp,
                                             fontWeight = FontWeight.Bold
@@ -807,6 +896,297 @@ fun EpisodeRowItem(
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Black,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SeriesCastDialog(
+    series: Series,
+    onDismiss: () -> Unit
+) {
+    var selectedActorForDialog by remember { mutableStateOf<com.tivipro.model.CastMember?>(null) }
+    val firstActorFocusRequester = remember { FocusRequester() }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .fillMaxHeight(0.88f)
+                .clip(RoundedCornerShape(20.dp)),
+            color = SurfaceDark
+        ) {
+            BoxWithConstraints {
+                val isCompact = maxHeight < 500.dp
+                val posterWidth = if (isCompact) 140.dp else 190.dp
+                val posterHeight = if (isCompact) 210.dp else 285.dp
+                val dialogPadding = if (isCompact) 14.dp else 20.dp
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // TMDB Style Backdrop Image Background
+                    val backdropImageUrl = series.backdropUrl?.ifBlank { null } ?: series.posterUrl
+                    if (!backdropImageUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = backdropImageUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopEnd,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(0.40f)
+                        )
+                    }
+
+                    // TMDB Horizontal Gradient Overlay
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color(0xFF0A122C),
+                                        Color(0xFF0A122C).copy(alpha = 0.95f),
+                                        Color(0xFF0A122C).copy(alpha = 0.80f),
+                                        Color(0xFF0A122C).copy(alpha = 0.45f),
+                                        Color(0xFF0A122C).copy(alpha = 0.15f)
+                                    )
+                                )
+                            )
+                    )
+
+                    // TMDB Vertical Gradient Overlay
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0xFF0A122C).copy(alpha = 0.2f),
+                                        Color(0xFF0A122C).copy(alpha = 0.65f),
+                                        Color(0xFF0A122C)
+                                    )
+                                )
+                            )
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(dialogPadding)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        // Top Section: Poster on Left, Details & Overview on Right (NO action buttons)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            // Poster Image on Left
+                            AsyncImage(
+                                model = series.posterUrl,
+                                contentDescription = series.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .width(posterWidth)
+                                    .height(posterHeight)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(SurfaceDarkCard)
+                            )
+
+                            // Details Column on Right
+                            Column(
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                val releaseYear = formatReleaseYear(series.releaseDate)
+                                val cleanTitle = cleanSeriesTitle(series.name, releaseYear)
+
+                                if (!series.logoUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = series.logoUrl,
+                                        contentDescription = series.name,
+                                        contentScale = ContentScale.Fit,
+                                        alignment = Alignment.CenterStart,
+                                        modifier = Modifier
+                                            .height(if (isCompact) 42.dp else 60.dp)
+                                            .padding(bottom = 12.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = cleanTitle,
+                                        fontSize = if (isCompact) 18.sp else 24.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(bottom = 10.dp)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(6.dp))
+
+                                // Chips: Year, Genres, Certification, Rating
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(bottom = 8.dp)
+                                ) {
+                                    if (!releaseYear.isNullOrBlank()) {
+                                        Surface(
+                                            color = Color(0xFF1F2238),
+                                            shape = RoundedCornerShape(4.dp),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF3B3E5C))
+                                        ) {
+                                            Text(
+                                                text = releaseYear,
+                                                color = Color.White,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+
+                                    val genresStr = series.genres?.ifBlank { null }
+                                    if (!genresStr.isNullOrBlank()) {
+                                        Surface(
+                                            color = Color(0xFF1F2238),
+                                            shape = RoundedCornerShape(4.dp),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF3B3E5C))
+                                        ) {
+                                            Text(
+                                                text = genresStr,
+                                                color = TextSecondary,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+
+                                    val certAge = com.tivipro.data.network.TmdbHelper.formatCertificationDisplay(series.certification)
+                                    Surface(
+                                        color = Color(0xFF1F2238),
+                                        shape = RoundedCornerShape(4.dp),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF3B3E5C))
+                                    ) {
+                                        Text(
+                                            text = certAge,
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+
+                                    if (series.rating != null && series.rating > 0.0) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Star, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(12.dp))
+                                            Text(
+                                                text = String.format(Locale.US, "%.1f", series.rating),
+                                                color = GoldAccent,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                // Overview / Sinopsis
+                                Text(
+                                    text = "Vista general",
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+
+                                var showFullOverviewDialog by remember { mutableStateOf(false) }
+
+                                if (showFullOverviewDialog) {
+                                    FullOverviewDialog(
+                                        title = cleanTitle,
+                                        overview = series.overview,
+                                        onDismiss = { showFullOverviewDialog = false }
+                                    )
+                                }
+
+                                Text(
+                                    text = series.overview ?: "No hay descripción disponible para esta serie.",
+                                    color = TextMuted,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    maxLines = 5,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clickable { showFullOverviewDialog = true }
+                                )
+                            }
+                        }
+
+                        // Bottom Section: Reparto Principal with Headshots
+                        if (series.cast.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(18.dp))
+                            Text(
+                                text = "Reparto principal",
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                itemsIndexed(series.cast) { index, member ->
+                                    CastMemberCard(
+                                        member = member,
+                                        onClick = { selectedActorForDialog = member },
+                                        modifier = if (index == 0) Modifier.focusRequester(firstActorFocusRequester) else Modifier
+                                    )
+                                }
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.height(18.dp))
+                            Text(
+                                text = "No hay información de reparto disponible para esta serie.",
+                                color = TextMuted,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+
+                    // Close Button Top Right
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Cerrar",
+                            tint = Color.White
+                        )
+                    }
+                }
+
+                // Actor Detail Dialog Popup when clicking an actor card
+                selectedActorForDialog?.let { actor ->
+                    ActorDetailDialog(
+                        castMember = actor,
+                        onDismiss = { selectedActorForDialog = null }
                     )
                 }
             }

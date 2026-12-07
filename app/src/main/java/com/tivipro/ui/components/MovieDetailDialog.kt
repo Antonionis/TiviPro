@@ -47,11 +47,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -109,6 +112,8 @@ fun MovieDetailDialog(
     val firstActorFocusRequester = remember { FocusRequester() }
     var selectedActorForDialog by remember { mutableStateOf<com.tivipro.model.CastMember?>(null) }
 
+
+
     LaunchedEffect(Unit) {
         try {
             playButtonFocusRequester.requestFocus()
@@ -146,6 +151,52 @@ fun MovieDetailDialog(
                 val dialogPadding = if (isCompact) 14.dp else 20.dp
 
                 Box(modifier = Modifier.fillMaxSize()) {
+                    // TMDB Style Backdrop Image Background
+                    val backdropImageUrl = movie.backdropUrl?.ifBlank { null } ?: movie.posterUrl
+                    if (!backdropImageUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = backdropImageUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopEnd,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(0.40f)
+                        )
+                    }
+
+                    // TMDB Horizontal Gradient Overlay (Dark/Opaque on Left for text legibility, blending to backdrop on Right)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color(0xFF0A122C),
+                                        Color(0xFF0A122C).copy(alpha = 0.95f),
+                                        Color(0xFF0A122C).copy(alpha = 0.80f),
+                                        Color(0xFF0A122C).copy(alpha = 0.45f),
+                                        Color(0xFF0A122C).copy(alpha = 0.15f)
+                                    )
+                                )
+                            )
+                    )
+
+                    // TMDB Vertical Gradient Overlay (Transitions to solid dark at the bottom for cast list)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0xFF0A122C).copy(alpha = 0.2f),
+                                        Color(0xFF0A122C).copy(alpha = 0.65f),
+                                        Color(0xFF0A122C)
+                                    )
+                                )
+                            )
+                    )
+
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -173,18 +224,31 @@ fun MovieDetailDialog(
                             Column(
                                 modifier = Modifier.weight(1f)
                             ) {
-                                // Title with Single Clean Title (Year shown in Recuadro)
                                 val releaseYear = formatReleaseYear(movie.releaseDate)
                                 val cleanTitle = cleanMovieTitle(movie.name, releaseYear)
 
-                                Text(
-                                    text = cleanTitle,
-                                    fontSize = if (isCompact) 18.sp else 22.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                // Display Logo or Text Title with generous bottom padding
+                                if (!movie.logoUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = movie.logoUrl,
+                                        contentDescription = movie.name,
+                                        contentScale = ContentScale.Fit,
+                                        alignment = Alignment.CenterStart,
+                                        modifier = Modifier
+                                            .height(if (isCompact) 42.dp else 62.dp)
+                                            .padding(bottom = 12.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = cleanTitle,
+                                        fontSize = if (isCompact) 20.sp else 26.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(bottom = 10.dp)
+                                    )
+                                }
 
                                 Spacer(modifier = Modifier.height(6.dp))
 
@@ -498,19 +562,20 @@ fun CastMemberCard(
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF161726)),
         modifier = modifier
-            .width(108.dp)
-            .heightIn(min = 175.dp)
+            .width(112.dp)
+            .heightIn(min = 185.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Full Vertical Portrait Photo (TMDb 2:3 style)
+            // Full Vertical Portrait Photo (TMDb 2:3 style with TopCenter Alignment)
             if (!member.profileUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = member.profileUrl,
                     contentDescription = member.name,
                     contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(115.dp)
+                        .height(132.dp)
                         .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
                         .background(SurfaceDarkCard)
                 )
@@ -518,7 +583,7 @@ fun CastMemberCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(115.dp)
+                        .height(132.dp)
                         .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
                         .background(Color(0xFF28283C)),
                     contentAlignment = Alignment.Center

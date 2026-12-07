@@ -3,7 +3,9 @@
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -30,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
@@ -111,6 +114,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
+@OptIn(UnstableApi::class)
 @Composable
 fun LiveTvScreen(
     viewModel: LiveTvViewModel,
@@ -123,6 +127,54 @@ fun LiveTvScreen(
     val selectedCategoryFocusRequester = remember { FocusRequester() }
     val selectedChannelFocusRequester = remember { FocusRequester() }
     val epgFocusRequester = remember { FocusRequester() }
+
+    val context = LocalContext.current
+    val repository = remember(context) {
+        com.tivipro.data.repository.DataRepositoryImpl.getInstance(context)
+    }
+
+    val previewExoPlayer = remember(context) {
+        val playerOkHttpClient = repository.getPlayerOkHttpClient()
+        val okHttpDataSourceFactory = OkHttpDataSource.Factory(playerOkHttpClient)
+            .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
+        val mediaSourceFactory = DefaultMediaSourceFactory(okHttpDataSourceFactory)
+
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build().apply {
+                volume = 0f
+                playWhenReady = true
+            }
+    }
+
+    DisposableEffect(previewExoPlayer) {
+        onDispose {
+            try {
+                previewExoPlayer.stop()
+                previewExoPlayer.release()
+            } catch (_: Exception) {}
+        }
+    }
+
+    var activePlayingChannel by remember { mutableStateOf<LiveChannel?>(null) }
+
+    LaunchedEffect(activePlayingChannel?.streamUrl) {
+        val streamUrl = activePlayingChannel?.streamUrl
+        if (!streamUrl.isNullOrBlank()) {
+            try {
+                previewExoPlayer.stop()
+                previewExoPlayer.clearMediaItems()
+                previewExoPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
+                previewExoPlayer.prepare()
+                previewExoPlayer.play()
+            } catch (_: Exception) {}
+        } else {
+            try {
+                previewExoPlayer.stop()
+                previewExoPlayer.clearMediaItems()
+            } catch (_: Exception) {}
+        }
+    }
 
     var showChannelSelectorForMultiview by remember { mutableStateOf(false) }
     var showMultiviewDialog by remember { mutableStateOf(false) }
@@ -497,7 +549,13 @@ fun LiveTvScreen(
                                     channel = channel,
                                     isSelected = isSelected,
                                     onSelect = { viewModel.selectChannel(channel) },
-                                    onPlay = { onChannelPlay(channel) },
+                                    onPlay = {
+                                        if (activePlayingChannel?.id == channel.id) {
+                                            onChannelPlay(channel)
+                                        } else {
+                                            activePlayingChannel = channel
+                                        }
+                                    },
                                     onToggleFavorite = { viewModel.toggleFavorite(channel.id) },
                                     itemHeight = computedChannelRowHeight,
                                     selectedChannelFocusRequester = selectedChannelFocusRequester,
@@ -507,32 +565,40 @@ fun LiveTvScreen(
                                     modifier = Modifier.onKeyEvent { event ->
                                         if (event.type == KeyEventType.KeyDown) {
                                             val now = System.currentTimeMillis()
-                                            if (event.key == Key.DirectionUp || event.nativeKeyEvent.keyCode == 19) {
-                                                if (now - lastUpPressTime < 300) {
+                                            val isUp = event.key == Key.DirectionUp || event.nativeKeyEvent.keyCode == 19 || event.nativeKeyEvent.keyCode == 166
+                                            val isDown = event.key == Key.DirectionDown || event.nativeKeyEvent.keyCode == 20 || event.nativeKeyEvent.keyCode == 167
+
+                                            if (isUp) {
+                                                if (now - lastUpPressTime < 350) {
                                                     try {
                                                         scope.launch {
                                                             if (filteredChannels.isNotEmpty()) {
-                                                                listState.animateScrollToItem(0)
-                                                                viewModel.selectChannel(filteredChannels.first())
+                                                                val targetIndex = (index - 10).coerceAtLeast(0)
+                                                                val targetChannel = filteredChannels[targetIndex]
+                                                                viewModel.selectChannel(targetChannel)
+                                                                listState.animateScrollToItem(targetIndex)
                                                             }
                                                         }
                                                     } catch (_: Exception) {}
+                                                    lastUpPressTime = 0L
                                                     true
                                                 } else {
                                                     lastUpPressTime = now
                                                     false
                                                 }
-                                            } else if (event.key == Key.DirectionDown || event.nativeKeyEvent.keyCode == 20) {
-                                                if (now - lastDownPressTime < 300) {
+                                            } else if (isDown) {
+                                                if (now - lastDownPressTime < 350) {
                                                     try {
                                                         scope.launch {
                                                             if (filteredChannels.isNotEmpty()) {
-                                                                val lastIndex = filteredChannels.size - 1
-                                                                listState.animateScrollToItem(lastIndex)
-                                                                viewModel.selectChannel(filteredChannels.last())
+                                                                val targetIndex = (index + 10).coerceAtMost(filteredChannels.size - 1)
+                                                                val targetChannel = filteredChannels[targetIndex]
+                                                                viewModel.selectChannel(targetChannel)
+                                                                listState.animateScrollToItem(targetIndex)
                                                             }
                                                         }
                                                     } catch (_: Exception) {}
+                                                    lastDownPressTime = 0L
                                                     true
                                                 } else {
                                                     lastDownPressTime = now
@@ -561,31 +627,106 @@ fun LiveTvScreen(
                         val channel = uiState.selectedChannel
 
                         if (channel != null) {
-                            // Channel Header inside EPG panel
+                            // 1. Channel Live Preview Video Box (Compact 16:9 Aspect Ratio)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(if (isCompactHeight) 0.52f else 0.62f)
+                                    .aspectRatio(16f / 9f)
+                                    .align(Alignment.CenterHorizontally)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.Black)
+                                    .border(1.dp, Color(0xFF2E2E40), RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        activePlayingChannel?.let { playingCh ->
+                                            onChannelPlay(playingCh)
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (activePlayingChannel != null) {
+                                    AndroidView(
+                                        factory = { ctx ->
+                                            PlayerView(ctx).apply {
+                                                useController = false
+                                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                                player = previewExoPlayer
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+
+                                    // Overlay Prompt at Bottom of Preview
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .align(Alignment.BottomCenter)
+                                            .background(
+                                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                                    colors = listOf(Color.Transparent, Color(0xDD000000))
+                                                )
+                                            )
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "Pulsa OK de nuevo para pantalla completa",
+                                            color = Color.White.copy(alpha = 0.9f),
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.align(Alignment.Center)
+                                        )
+                                    }
+                                } else {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Tv,
+                                            contentDescription = null,
+                                            tint = TextMuted,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                        Text(
+                                            text = "Pulsa OK en un canal para previsualizar",
+                                            color = TextMuted,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // 2. Channel Header inside EPG panel
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = if (isCompactHeight) 4.dp else 8.dp)
+                                    .padding(bottom = if (isCompactHeight) 2.dp else 6.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    AsyncImage(
-                                        model = channel.iconUrl,
-                                        contentDescription = channel.name,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .size(if (isCompactHeight) 26.dp else 34.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(SurfaceDarkCard)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    if (!channel.iconUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = channel.iconUrl,
+                                            contentDescription = channel.name,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .size(if (isCompactHeight) 24.dp else 30.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(SurfaceDarkCard)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
                                     Column {
                                         Text(
                                             text = channel.name,
                                             fontSize = if (isCompactHeight) 13.sp else 15.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = "Canal ${channel.channelNumber ?: ""}",
@@ -593,21 +734,6 @@ fun LiveTvScreen(
                                             color = OrangeGlow
                                         )
                                     }
-                                }
-
-                                IconButton(
-                                    onClick = { onChannelPlay(channel) },
-                                    modifier = Modifier
-                                        .size(if (isCompactHeight) 30.dp else 36.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(OrangePrimary)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PlayArrow,
-                                        contentDescription = "Reproducción Rápida",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(if (isCompactHeight) 18.dp else 22.dp)
-                                    )
                                 }
                             }
 
@@ -630,39 +756,42 @@ fun LiveTvScreen(
                                 }
                             }
 
-                            if (filteredEpgPrograms.isEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(20.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "No hay datos EPG disponibles para este canal.",
-                                        color = TextMuted,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            } else {
-                                val epgListState = rememberLazyListState()
-
-                                LazyColumn(
-                                    state = epgListState,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    itemsIndexed(filteredEpgPrograms, key = { index, program -> "${program.id}_$index" }) { _, program ->
-                                        EpgProgramItem(
-                                            program = program,
-                                            onPlayCatchup = { url ->
-                                                onChannelPlay(channel.copy(streamUrl = url, name = "🔴 CATCH-UP: ${program.title}"))
-                                            },
-                                            modifier = Modifier
-                                                .focusRequester(epgFocusRequester)
-                                                .focusProperties {
-                                                    left = selectedChannelFocusRequester
-                                                }
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                if (filteredEpgPrograms.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(20.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "No hay datos EPG disponibles para este canal.",
+                                            color = TextMuted,
+                                            fontSize = 12.sp
                                         )
+                                    }
+                                } else {
+                                    val epgListState = rememberLazyListState()
+
+                                    LazyColumn(
+                                        state = epgListState,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        itemsIndexed(filteredEpgPrograms, key = { index, program -> "${program.id}_$index" }) { _, program ->
+                                            EpgProgramItem(
+                                                program = program,
+                                                onChannelPlay = { onChannelPlay(channel) },
+                                                onPlayCatchup = { url ->
+                                                    onChannelPlay(channel.copy(streamUrl = url, name = "🔴 CATCH-UP: ${program.title}"))
+                                                },
+                                                modifier = Modifier
+                                                    .focusRequester(epgFocusRequester)
+                                                    .focusProperties {
+                                                        left = selectedChannelFocusRequester
+                                                    }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1002,6 +1131,7 @@ fun ChannelListItem(
 @Composable
 fun EpgProgramItem(
     program: EpgProgram,
+    onChannelPlay: (() -> Unit)? = null,
     onPlayCatchup: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -1017,7 +1147,13 @@ fun EpgProgramItem(
     val endTime = timeFormatter.format(Date(program.endTimestamp * 1000))
 
     FocusableCard(
-        onClick = {},
+        onClick = {
+            if (isLive || !hasCatchup) {
+                onChannelPlay?.invoke()
+            } else if (hasCatchup && !program.catchupUrl.isNullOrBlank()) {
+                onPlayCatchup?.invoke(program.catchupUrl)
+            }
+        },
         modifier = modifier
             .fillMaxWidth()
             .then(

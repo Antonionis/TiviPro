@@ -615,17 +615,7 @@ fun MoviesScreen(
         selectedActorForDialog?.let { actor ->
             com.tivipro.ui.components.ActorDetailDialog(
                 castMember = actor,
-                onDismiss = { selectedActorForDialog = null },
-                onMediaClick = { title ->
-                    val foundMovie = filteredMovies.firstOrNull { cleanMovieTitle(it.name).equals(cleanMovieTitle(title), ignoreCase = true) }
-                    if (foundMovie != null) {
-                        selectedActorForDialog = null
-                        focusedMovieId = foundMovie.id
-                        viewModel.selectMovie(foundMovie)
-                    } else {
-                        android.widget.Toast.makeText(context, "La película '$title' no está disponible en tu catálogo actual.", android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                }
+                onDismiss = { selectedActorForDialog = null }
             )
         }
     }
