@@ -8,6 +8,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import com.tivipro.ui.components.FocusableCard
@@ -2126,12 +2127,46 @@ fun MdblistSyncDialog(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var apiKeyInput by remember { mutableStateOf(com.tivipro.data.network.MdblistHelper.getApiKey(context)) }
-    var statusMessage by remember { mutableStateOf("Escanea el QR o escribe tu clave API de MDBList...") }
+    var statusMessage by remember { mutableStateOf("Escanea el QR para vincular MDBList...") }
     var isSubmitting by remember { mutableStateOf(false) }
     var isSuccess by remember { mutableStateOf(false) }
+    var isEditingKey by remember { mutableStateOf(false) }
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
-    val qrUrl = "https://mdblist.com/preferences/"
+    val deviceId = remember { com.tivipro.data.network.DeviceManager.getDeviceId(context) }
+    val qrUrl = remember(deviceId) { "https://tivipro.duckdns.org/tivipro/mdblist.php?id=$deviceId" }
     val qrCodeApiUrl = remember(qrUrl) { com.tivipro.ui.components.QrCodeGenerator.getQrCodeUrl(qrUrl) }
+
+    // Real-time automatic polling when user links on mobile web
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(3000L)
+            try {
+                val pollUrl = "https://tivipro.duckdns.org/tivipro/mdblist.php?id=$deviceId&poll=1"
+                val req = okhttp3.Request.Builder().url(pollUrl).get().header("User-Agent", "TiviPro-App").build()
+                val client = com.tivipro.data.network.NetworkModule.getOkHttpClient()
+                client.newCall(req).execute().use { res ->
+                    val body = res.body?.string() ?: ""
+                    if (res.isSuccessful && body.contains("\"status\":\"success\"")) {
+                        val json = org.json.JSONObject(body)
+                        val key = json.optString("mdblist_key", "")
+                        if (key.isNotBlank()) {
+                            isSubmitting = true
+                            statusMessage = "Sincronizando clave MDBList recibida..."
+                            val (ok, msg) = com.tivipro.data.network.MdblistHelper.validateAndSyncAccount(context, key)
+                            isSubmitting = false
+                            isSuccess = ok
+                            statusMessage = msg
+                            if (ok) {
+                                kotlinx.coroutines.delay(1200)
+                                onDismiss()
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -2172,7 +2207,7 @@ fun MdblistSyncDialog(
                     )
 
                     Text(
-                        text = "1. Escanea el código QR para abrir tus preferencias en mdblist.com.",
+                        text = "1. Escanea este código QR con la cámara de tu teléfono.",
                         color = Color.White,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -2180,7 +2215,7 @@ fun MdblistSyncDialog(
                     )
 
                     Text(
-                        text = "2. Copia tu 'API Key' de MDBList, escríbela abajo y pulsa VINCULAR CUENTA:",
+                        text = "2. Conéctate a MDBList en tu móvil y TiviPro se sincronizará automáticamente.",
                         color = TextMuted,
                         fontSize = 11.sp,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -2192,10 +2227,18 @@ fun MdblistSyncDialog(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Text(
+                            text = "O escribe tu clave API de MDBList manualmente:",
+                            color = TextMuted,
+                            fontSize = 10.5.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+
                         androidx.compose.foundation.text.BasicTextField(
                             value = apiKeyInput,
                             onValueChange = { apiKeyInput = it },
                             singleLine = true,
+                            readOnly = !isEditingKey,
                             textStyle = androidx.compose.ui.text.TextStyle(
                                 color = Color.White,
                                 fontSize = 13.sp,
@@ -2208,6 +2251,27 @@ fun MdblistSyncDialog(
                                 .background(Color(0xFF1E1E38), RoundedCornerShape(8.dp))
                                 .border(1.dp, OrangePrimary, RoundedCornerShape(8.dp))
                                 .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .onKeyEvent { keyEvent ->
+                                    if (keyEvent.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+                                        (keyEvent.key == androidx.compose.ui.input.key.Key.DirectionCenter ||
+                                         keyEvent.key == androidx.compose.ui.input.key.Key.Enter ||
+                                         keyEvent.nativeKeyEvent.keyCode == 66 ||
+                                         keyEvent.nativeKeyEvent.keyCode == 23)) {
+                                        isEditingKey = true
+                                        keyboardController?.show()
+                                        true
+                                    } else false
+                                }
+                                .clickable {
+                                    isEditingKey = true
+                                    keyboardController?.show()
+                                }
+                                .onFocusChanged { state ->
+                                    if (!state.isFocused) {
+                                        isEditingKey = false
+                                        keyboardController?.hide()
+                                    }
+                                }
                         )
 
                         Button(

@@ -1,6 +1,6 @@
 {
-  "versionCode": 21,
-  "versionName": "2.1",
-  "download_url": "https://github.com/Antonionis/TiviPro/releases/download/v2.1/tivipro.apk",
-  "changelog": "🚀 TiviPro v2.1 - Novedades y Mejoras Principales\n\n🎬 Sincronización MDBList & Puntuaciones Multi-Fuente:\n• Integración completa con MDBList API (mdblist.com) para sincronizar tu cuenta mediante código QR o clave API personal.\n• Insignias de puntuación multi-fuente en fichas de Cine y Series: Rotten Tomatoes (Tomatometer 🍅 & Audiencia 🍿), IMDb (⭐), Metacritic (Ⓜ️) y MDBList (🎬).\n• Sistema de caché en memoria de alto rendimiento para consultas instantáneas.\n\n📺 TV en Directo y Previsualización 16:9 con Audio:\n• Sonido activado en la minipantalla de previsualización EPG.\n• Navegación directa con D-Pad hacia arriba desde el primer canal hacia las categorías.\n• Marco de minirreproductor optimizado para mostrar 2 eventos EPG completos sin desplazarse.\n\n🎬 Reproducción Inmediata de Series:\n• Apertura directa del reproductor a pantalla completa al seleccionar cualquier episodio (sin capas en segundo plano)."
+  "versionCode": 22,
+  "versionName": "2.2",
+  "download_url": "https://github.com/Antonionis/TiviPro/releases/download/v2.2/tivipro.apk",
+  "changelog": "🚀 TiviPro v2.2 - Novedades y Mejoras Principales\n\n🔑 Teclado Virtual en TV (Solo bajo demanda):\n• En todos los campos de texto, el teclado emergente solo se abre al pulsar OK/Centro o hacer clic en la casilla, evitando aperturas molestas al desplazar el mando.\n\n🎬 Sincronización Remota de Cuenta MDBList:\n• Vinculación web automática escaneando el código QR con el móvil (portal mdblist.php).\n• Detección en tiempo real en la TV al iniciar sesión y guardar tu API Key desde el teléfono.\n• Muestra puntuaciones e insignias oficiales de Rotten Tomatoes (Tomatometer 🍅 & Audiencia 🍿), IMDb (⭐), Metacritic (Ⓜ️) y MDBList (🎬)."
 }
