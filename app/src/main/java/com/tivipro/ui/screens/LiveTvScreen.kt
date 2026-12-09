@@ -142,7 +142,7 @@ fun LiveTvScreen(
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(mediaSourceFactory)
             .build().apply {
-                volume = 0f
+                volume = 1.0f
                 playWhenReady = true
             }
     }
@@ -569,7 +569,12 @@ fun LiveTvScreen(
                                             val isDown = event.key == Key.DirectionDown || event.nativeKeyEvent.keyCode == 20 || event.nativeKeyEvent.keyCode == 167
 
                                             if (isUp) {
-                                                if (now - lastUpPressTime < 350) {
+                                                if (index == 0) {
+                                                    try {
+                                                        selectedCategoryFocusRequester.requestFocus()
+                                                        true
+                                                    } catch (_: Exception) { false }
+                                                } else if (now - lastUpPressTime < 350) {
                                                     try {
                                                         scope.launch {
                                                             if (filteredChannels.isNotEmpty()) {

@@ -58,6 +58,12 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.text.TextStyle
+import com.tivipro.ui.theme.GoldAccent
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -371,6 +377,75 @@ fun SettingsScreen(
         }
 
 
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Section: MDBLIST & NOTAS DE CRÍTICOS
+        var isMdblistConnected by remember { mutableStateOf(com.tivipro.data.network.MdblistHelper.isConnected(context)) }
+        var mdblistUsername by remember { mutableStateOf(com.tivipro.data.network.MdblistHelper.getUsername(context)) }
+        var isMdblistEnabled by remember { mutableStateOf(com.tivipro.data.network.MdblistHelper.isMdblistEnabled(context)) }
+        var showMdblistDialog by remember { mutableStateOf(false) }
+
+        if (showMdblistDialog) {
+            MdblistSyncDialog(
+                onDismiss = {
+                    showMdblistDialog = false
+                    isMdblistConnected = com.tivipro.data.network.MdblistHelper.isConnected(context)
+                    mdblistUsername = com.tivipro.data.network.MdblistHelper.getUsername(context)
+                }
+            )
+        }
+
+        SettingsCard(
+            title = "SINCRONIZACIÓN MDBLIST (ROTTEN TOMATOES, IMDB, METACRITIC)",
+            icon = Icons.Rounded.Star,
+            iconTint = GoldAccent
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isMdblistConnected) "Conectado como @$mdblistUsername" else if (isMdblistEnabled) "Puntuaciones Multi-Fuente Activadas" else "Desactivado",
+                            color = if (isMdblistConnected || isMdblistEnabled) Color(0xFF00E676) else TextMuted,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Sincroniza tu cuenta de MDBList para obtener puntuaciones y críticas de Rotten Tomatoes (Tomatometer 🍅), IMDb (⭐), Metacritic (Ⓜ️) y MDBList (🎬).",
+                            fontSize = 11.5.sp,
+                            color = TextMuted
+                        )
+                    }
+
+                    if (isMdblistConnected) {
+                        FocusableCard(
+                            onClick = {
+                                com.tivipro.data.network.MdblistHelper.disconnect(context)
+                                isMdblistConnected = false
+                                mdblistUsername = ""
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF3A1C1C))
+                        ) {
+                            Text("DESCONECTAR", color = Color(0xFFFF5252), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                        }
+                    } else {
+                        FocusableCard(
+                            onClick = { showMdblistDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = OrangePrimary)
+                        ) {
+                            Text("VINCULAR CON MDBLIST", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                        }
+                    }
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -2037,6 +2112,142 @@ fun SupportQrDialog(
                                 color = Color.White
                             )
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MdblistSyncDialog(
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    var apiKeyInput by remember { mutableStateOf(com.tivipro.data.network.MdblistHelper.getApiKey(context)) }
+    var statusMessage by remember { mutableStateOf("Escanea el QR o escribe tu clave API de MDBList...") }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var isSuccess by remember { mutableStateOf(false) }
+
+    val qrUrl = "https://mdblist.com/preferences/"
+    val qrCodeApiUrl = remember(qrUrl) { com.tivipro.ui.components.QrCodeGenerator.getQrCodeUrl(qrUrl) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                modifier = Modifier
+                    .width(440.dp)
+                    .clip(RoundedCornerShape(20.dp)),
+                color = Color(0xFF0A122C),
+                border = BorderStroke(1.5.dp, OrangePrimary)
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("SINCRONIZAR CON MDBLIST.COM", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Cerrar", tint = Color.White)
+                        }
+                    }
+
+                    // QR Code
+                    AsyncImage(
+                        model = qrCodeApiUrl,
+                        contentDescription = "QR MDBList Preferences",
+                        modifier = Modifier.size(130.dp).clip(RoundedCornerShape(10.dp)).background(Color.White).padding(4.dp)
+                    )
+
+                    Text(
+                        text = "1. Escanea el código QR para abrir tus preferencias en mdblist.com.",
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+
+                    Text(
+                        text = "2. Copia tu 'API Key' de MDBList, escríbela abajo y pulsa VINCULAR CUENTA:",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+
+                    // Input Box + Submit Button
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = apiKeyInput,
+                            onValueChange = { apiKeyInput = it },
+                            singleLine = true,
+                            textStyle = androidx.compose.ui.text.TextStyle(
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            ),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(OrangePrimary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF1E1E38), RoundedCornerShape(8.dp))
+                                .border(1.dp, OrangePrimary, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+
+                        Button(
+                            onClick = {
+                                if (apiKeyInput.isNotBlank()) {
+                                    isSubmitting = true
+                                    statusMessage = "Validando clave API con MDBList.com..."
+                                    coroutineScope.launch {
+                                        val (ok, msg) = com.tivipro.data.network.MdblistHelper.validateAndSyncAccount(context, apiKeyInput)
+                                        isSubmitting = false
+                                        isSuccess = ok
+                                        statusMessage = msg
+                                        if (ok) {
+                                            kotlinx.coroutines.delay(1200)
+                                            onDismiss()
+                                        }
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = OrangePrimary),
+                            enabled = !isSubmitting && apiKeyInput.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (isSubmitting) {
+                                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp))
+                            } else {
+                                Text("VINCULAR CUENTA MDBLIST", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = Color.White)
+                            }
+                        }
+                    }
+
+                    if (statusMessage.isNotBlank()) {
+                        Text(
+                            text = statusMessage,
+                            color = if (isSuccess) Color(0xFF00E676) else OrangeGlow,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
                     }
                 }
             }

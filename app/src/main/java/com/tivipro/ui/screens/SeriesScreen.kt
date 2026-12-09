@@ -138,6 +138,7 @@ fun SeriesScreen(
             isLoading = uiState.isLoading,
             onSeasonSelect = { num -> viewModel.selectSeason(num) },
             onEpisodePlay = { ep ->
+                viewModel.selectSeries(null)
                 onEpisodePlay(ep)
             },
             onToggleFavorite = { id -> viewModel.toggleSeriesFavorite(id) },
