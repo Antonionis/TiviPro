@@ -111,6 +111,11 @@ fun MovieDetailDialog(
     val playButtonFocusRequester = remember { FocusRequester() }
     val firstActorFocusRequester = remember { FocusRequester() }
     var selectedActorForDialog by remember { mutableStateOf<com.tivipro.model.CastMember?>(null) }
+    var mdblistRatings by remember { mutableStateOf<com.tivipro.data.network.MdblistRatings?>(null) }
+
+    LaunchedEffect(movie.id) {
+        mdblistRatings = com.tivipro.data.network.MdblistHelper.fetchMdblistRatings(context, movie.name, isMovie = true)
+    }
 
 
 
@@ -316,6 +321,11 @@ fun MovieDetailDialog(
 
                                 // Star Rating Bar
                                 StarRatingBar(rating = movie.rating, starSize = 13.dp, showNumericRating = true)
+
+                                mdblistRatings?.let { ratings ->
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    MdblistRatingsRow(ratings = ratings)
+                                }
 
                                 Spacer(modifier = Modifier.height(12.dp))
 

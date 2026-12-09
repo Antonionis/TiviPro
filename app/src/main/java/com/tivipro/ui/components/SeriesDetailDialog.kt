@@ -122,10 +122,13 @@ fun SeriesDetailDialog(
         }
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var mdblistRatings by remember { mutableStateOf<com.tivipro.data.network.MdblistRatings?>(null) }
     var currentSeries by remember(series) { mutableStateOf(series) }
     LaunchedEffect(series.id) {
         val enriched = com.tivipro.data.network.TmdbHelper.enrichSeries(series)
         currentSeries = enriched
+        mdblistRatings = com.tivipro.data.network.MdblistHelper.fetchMdblistRatings(context, series.name, isMovie = false)
     }
 
     var activeSeasonNum by remember(selectedSeasonNum, seasonsList) {
@@ -139,8 +142,6 @@ fun SeriesDetailDialog(
             playButtonFocusRequester.requestFocus()
         } catch (_: Exception) {}
     }
-
-    val context = androidx.compose.ui.platform.LocalContext.current
     fun openSeriesTrailer() {
         val query = java.net.URLEncoder.encode("${series.name} trailer oficial", "UTF-8")
         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=$query"))
@@ -408,6 +409,10 @@ fun SeriesDetailDialog(
                                         )
                                     }
                                 }
+
+                                mdblistRatings?.let { ratings ->
+                                    MdblistRatingsRow(ratings = ratings)
+                                }
                             }
 
                             if (!isCompactHeight) {
@@ -444,6 +449,7 @@ fun SeriesDetailDialog(
                                 FocusableCard(
                                     onClick = {
                                         if (epToPlay != null) {
+                                            onDismiss()
                                             onEpisodePlay(epToPlay)
                                         }
                                     },
