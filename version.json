@@ -1,6 +1,6 @@
 {
-  "versionCode": 22,
-  "versionName": "2.2",
-  "download_url": "https://github.com/Antonionis/TiviPro/releases/download/v2.2/tivipro.apk",
-  "changelog": "🚀 TiviPro v2.2 - Novedades y Mejoras Principales\n\n🔑 Teclado Virtual en TV (Solo bajo demanda):\n• En todos los campos de texto, el teclado emergente solo se abre al pulsar OK/Centro o hacer clic en la casilla, evitando aperturas molestas al desplazar el mando.\n\n🎬 Sincronización Remota de Cuenta MDBList:\n• Vinculación web automática escaneando el código QR con el móvil (portal mdblist.php).\n• Detección en tiempo real en la TV al iniciar sesión y guardar tu API Key desde el teléfono.\n• Muestra puntuaciones e insignias oficiales de Rotten Tomatoes (Tomatometer 🍅 & Audiencia 🍿), IMDb (⭐), Metacritic (Ⓜ️) y MDBList (🎬)."
+  "versionCode": 20,
+  "versionName": "2.0",
+  "download_url": "https://github.com/Antonionis/TiviPro/releases/download/v2.0/tivipro.apk",
+  "changelog": "🚀 TiviPro v2.0 - Novedades y Mejoras Principales\n\n🔑 Teclado Virtual en TV (Solo bajo demanda):\n• En todos los campos de texto, el teclado emergente solo se abre al pulsar OK/Centro o hacer clic en la casilla, evitando aperturas molestas al desplazar el mando.\n\n🎬 Sincronización Remota de Cuenta MDBList:\n• Vinculación web automática escaneando el código QR con el móvil (portal mdblist.php).\n• Detección en tiempo real en la TV al iniciar sesión y guardar tu API Key desde el teléfono.\n• Muestra puntuaciones e insignias oficiales de Rotten Tomatoes (Tomatometer 🍅 & Audiencia 🍿), IMDb (⭐), Metacritic (Ⓜ️) y MDBList (🎬)."
 }
