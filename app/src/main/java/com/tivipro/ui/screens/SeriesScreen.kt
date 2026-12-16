@@ -37,6 +37,8 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import com.tivipro.ui.components.FocusBlue
+import androidx.compose.ui.focus.onFocusChanged
 import com.tivipro.ui.theme.StatusSuccess
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -247,13 +249,19 @@ fun SeriesScreen(
                         }
                     }
 
+                    var isSearchFocused by remember { mutableStateOf(false) }
+
                     // Real-time Search Box for SERIES
                     Box(
                         modifier = Modifier
                             .width(if (isCompactWidth) 120.dp else 160.dp)
                             .height(32.dp)
                             .background(Color(0xFF1B1B2C), RoundedCornerShape(16.dp))
-                            .border(1.dp, Color(0xFF33334A), RoundedCornerShape(16.dp))
+                            .border(
+                                width = if (isSearchFocused) 2.5.dp else 1.dp,
+                                color = if (isSearchFocused) FocusBlue else Color(0xFF33334A),
+                                shape = RoundedCornerShape(16.dp)
+                            )
                             .padding(horizontal = 8.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
@@ -265,7 +273,7 @@ fun SeriesScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = "Buscar serie",
-                                tint = OrangePrimary,
+                                tint = if (isSearchFocused) FocusBlue else OrangePrimary,
                                 modifier = Modifier.size(14.dp)
                             )
 
@@ -290,10 +298,14 @@ fun SeriesScreen(
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
-                                    cursorBrush = SolidColor(OrangePrimary),
+                                    cursorBrush = SolidColor(FocusBlue),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { keyboardController?.show() }
+                                        .onFocusChanged { isSearchFocused = it.isFocused }
+                                        .clickable {
+                                            isSearchFocused = true
+                                            keyboardController?.show()
+                                        }
                                         .onKeyEvent { keyEvent ->
                                             if (keyEvent.type == KeyEventType.KeyUp &&
                                                 (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)

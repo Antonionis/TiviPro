@@ -37,6 +37,13 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
+import com.tivipro.ui.components.FocusBlue
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -669,6 +676,8 @@ fun MasterSearchDialog(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+
                 // Input field
                 OutlinedTextField(
                     value = query,
@@ -679,12 +688,24 @@ fun MasterSearchDialog(
                     placeholder = { Text("Buscar", color = TextMuted) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = OrangePrimary,
-                        unfocusedBorderColor = Color.Gray,
+                        focusedBorderColor = FocusBlue,
+                        unfocusedBorderColor = Color(0xFF33334A),
+                        focusedLabelColor = FocusBlue,
+                        cursorColor = FocusBlue,
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White
                     ),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { keyboardController?.show() }
+                        .onKeyEvent { keyEvent ->
+                            if (keyEvent.type == KeyEventType.KeyUp &&
+                                (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
+                            ) {
+                                keyboardController?.show()
+                                true
+                            } else false
+                        }
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
