@@ -1,6 +1,6 @@
 {
-  "versionCode": 21,
-  "versionName": "2.1",
+  "versionCode": 20,
+  "versionName": "2.0",
   "download_url": "https://github.com/Antonionis/TiviPro/releases/download/v2.1/tivipro.apk",
   "changelog": "🚀 TiviPro v2.1 - Novedades y Mejoras Principales\n\n🔑 Teclado Virtual en TV (Solo bajo demanda):\n• En todos los campos de texto, el teclado emergente solo se abre al pulsar OK/Centro o hacer clic en la casilla, evitando aperturas molestas al desplazar el mando."
 }
