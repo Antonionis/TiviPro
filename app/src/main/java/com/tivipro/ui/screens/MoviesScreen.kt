@@ -45,6 +45,8 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.CardDefaults
 import com.tivipro.ui.components.FocusBlue
 import androidx.compose.ui.focus.onFocusChanged
@@ -325,69 +327,26 @@ fun MoviesScreen(
                         var isSearchFocused by remember { mutableStateOf(false) }
 
                         // Real-time Search Box for CINE
-                        Box(
-                            modifier = Modifier
-                                .width(if (isCompactWidth) 120.dp else 160.dp)
-                                .height(32.dp)
-                                .background(Color(0xFF1B1B2C), RoundedCornerShape(16.dp))
-                                .border(
-                                    width = if (isSearchFocused) 2.5.dp else 1.dp,
-                                    color = if (isSearchFocused) FocusBlue else Color(0xFF33334A),
-                                    shape = RoundedCornerShape(16.dp)
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = {
+                                Text(
+                                    text = "Buscar película...",
+                                    fontSize = 11.sp,
+                                    color = TextMuted,
+                                    maxLines = 1
                                 )
-                                .padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
+                            },
+                            leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.Search,
                                     contentDescription = "Buscar película",
                                     tint = if (isSearchFocused) FocusBlue else OrangePrimary,
                                     modifier = Modifier.size(14.dp)
                                 )
-
-                                Box(
-                                    modifier = Modifier.weight(1f),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    if (searchQuery.isEmpty()) {
-                                        Text(
-                                            text = "Buscar película...",
-                                            fontSize = 11.sp,
-                                            color = TextMuted,
-                                            maxLines = 1
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = searchQuery,
-                                        onValueChange = { searchQuery = it },
-                                        singleLine = true,
-                                        textStyle = TextStyle(
-                                            color = Color.White,
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        cursorBrush = SolidColor(FocusBlue),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .onFocusChanged { isSearchFocused = it.isFocused }
-                                            .clickable {
-                                                isSearchFocused = true
-                                                keyboardController?.show()
-                                            }
-                                            .onKeyEvent { keyEvent ->
-                                                if (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) {
-                                                    keyboardController?.show()
-                                                    true
-                                                } else false
-                                            }
-                                    )
-                                }
-
+                            },
+                            trailingIcon = {
                                 if (searchQuery.isNotEmpty()) {
                                     IconButton(
                                         onClick = { searchQuery = "" },
@@ -401,8 +360,33 @@ fun MoviesScreen(
                                         )
                                     }
                                 }
-                            }
-                        }
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = Color.White,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = Color(0xFF1B1B2C),
+                                unfocusedContainerColor = Color(0xFF1B1B2C),
+                                focusedBorderColor = FocusBlue,
+                                unfocusedBorderColor = Color(0xFF33334A),
+                                cursorColor = FocusBlue,
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .width(if (isCompactWidth) 140.dp else 180.dp)
+                                .height(40.dp)
+                                .onFocusChanged { state ->
+                                    isSearchFocused = state.isFocused
+                                    if (state.isFocused) {
+                                        keyboardController?.show()
+                                    }
+                                }
+                        )
 
                         TiviProLogo(sizeScale = if (isCompactWidth) 0.65f else 0.75f, showGlow = false)
                     }

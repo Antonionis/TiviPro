@@ -434,12 +434,10 @@ fun LoginScreen(
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { keyboardController?.show() }
-                                    .onKeyEvent { keyEvent ->
-                                        if (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) {
+                                    .onFocusChanged { state ->
+                                        if (state.isFocused) {
                                             keyboardController?.show()
-                                            true
-                                        } else false
+                                        }
                                     }
                             )
 
@@ -457,12 +455,10 @@ fun LoginScreen(
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { keyboardController?.show() }
-                                    .onKeyEvent { keyEvent ->
-                                        if (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) {
+                                    .onFocusChanged { state ->
+                                        if (state.isFocused) {
                                             keyboardController?.show()
-                                            true
-                                        } else false
+                                        }
                                     }
                             )
 
@@ -482,12 +478,10 @@ fun LoginScreen(
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { keyboardController?.show() }
-                                    .onKeyEvent { keyEvent ->
-                                        if (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) {
+                                    .onFocusChanged { state ->
+                                        if (state.isFocused) {
                                             keyboardController?.show()
-                                            true
-                                        } else false
+                                        }
                                     }
                             )
 
