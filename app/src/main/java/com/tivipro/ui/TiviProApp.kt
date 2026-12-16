@@ -44,8 +44,8 @@ fun TiviProApp(
 ) {
     TiviProTheme {
         val context = LocalContext.current.applicationContext
-        // Shared repository instance with persistent context
-        val repository = remember { DataRepositoryImpl(context) }
+        // Shared single repository instance
+        val repository = remember(context) { DataRepositoryImpl.getInstance(context) }
 
         val mainViewModel: MainViewModel = viewModel { MainViewModel(repository) }
         val authViewModel: AuthViewModel = viewModel { AuthViewModel(repository) }

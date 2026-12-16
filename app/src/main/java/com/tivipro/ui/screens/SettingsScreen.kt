@@ -441,7 +441,7 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.height(2.dp))
 
                         Text(
-                            text = "Sincroniza tus películas y series vistas en tiempo real, listas personalizadas e historial con tu cuenta de Trakt.tv.",
+                            text = "Sincroniza tus películas y series vistas, listas personalizadas e historial con tu cuenta de Trakt.tv.",
                             fontSize = 11.5.sp,
                             color = TextMuted
                         )

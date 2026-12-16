@@ -4,7 +4,9 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import com.tivipro.data.repository.DataRepositoryImpl
+import com.tivipro.data.repository.WatchStatus
 import com.tivipro.model.Episode
+import com.tivipro.model.Series
 import com.tivipro.model.VodMovie
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -132,15 +134,37 @@ class TraktSyncTest {
             }
         }
 
-        val allMovies = TraktScrobbleHelper.fetchAllWatchedMovies(fakeRepo)
+        val res = TraktScrobbleHelper.fetchAllWatchedMovies(fakeRepo)
+        assertTrue(res is TraktResult.Success<*>)
+        val allMovies = (res as TraktResult.Success<List<TraktWatchedMovie>>).data
         assertEquals(125, allMovies.size)
         assertEquals("Movie 1", allMovies[0].movie?.title)
         assertEquals("Movie 125", allMovies[124].movie?.title)
     }
 
     @Test
+    fun testPaginationFailureAbortsWithoutModifyingSet() = runBlocking {
+        val page1List = (1..100).map { i ->
+            TraktWatchedMovie(plays = 1, movie = TraktMovie(title = "Movie $i", year = 2020, ids = TraktIds(tmdb = i.toLong())))
+        }
+
+        val fakeRepo = object : TraktRepository() {
+            override suspend fun getWatchedMovies(page: Int, limit: Int): TraktResult<List<TraktWatchedMovie>> {
+                return when (page) {
+                    1 -> TraktResult.Success(page1List)
+                    else -> TraktResult.Error(message = "Network Error Page 2")
+                }
+            }
+        }
+
+        val res = TraktScrobbleHelper.fetchAllWatchedMovies(fakeRepo)
+        assertTrue(res is TraktResult.Error)
+        assertEquals("Network Error Page 2", (res as TraktResult.Error).message)
+    }
+
+    @Test
     fun testIdAndTitleMatchingAndUnmatching() {
-        val repository = DataRepositoryImpl()
+        val repository = DataRepositoryImpl.createForTest()
 
         val movieWithTmdb = VodMovie(
             id = "local_m1",
@@ -192,5 +216,76 @@ class TraktSyncTest {
         assertFalse("Movie should no longer appear as watched after unmarking on Trakt", repository.isMovieWatched(movieWithTmdb))
         assertFalse("Movie without TMDB ID should no longer appear as watched after unmarking on Trakt", repository.isMovieWatched(movieWithoutTmdb))
         assertFalse("Episode should no longer appear as watched after unmarking on Trakt", repository.isEpisodeWatched(seriesTmdbId, seriesTitle, episode))
+    }
+
+    @Test
+    fun testSeriesWithOneWatchedEpisodeReturnsInProgress() {
+        val repository = DataRepositoryImpl.createForTest()
+
+        val series = Series(
+            id = "series_1",
+            name = "Sticks",
+            categoryId = "cat_1",
+            tmdbId = 250123L
+        )
+
+        val episodes = (1..10).map { i ->
+            Episode(
+                id = "ep_$i",
+                title = "Episode $i",
+                seasonNum = 1,
+                episodeNum = i,
+                streamUrl = "http://example.com/ep$i.mp4"
+            )
+        }
+
+        // Only episode 1 watched on Trakt
+        val traktSet = setOf("episode:250123:1:1")
+        repository.updateTraktWatchedSet(traktSet)
+
+        val status = repository.getSeriesWatchStatus(series, episodes)
+        assertEquals(WatchStatus.IN_PROGRESS, status)
+    }
+
+    @Test
+    fun testGetNextUnwatchedEpisodeSkipsTraktWatched() {
+        val repository = DataRepositoryImpl.createForTest()
+
+        val seriesId = "series_1"
+        val seriesTmdbId = 250123L
+
+        val episodes = (1..5).map { i ->
+            Episode(
+                id = "ep_$i",
+                title = "Episode $i",
+                seasonNum = 1,
+                episodeNum = i,
+                streamUrl = "http://example.com/ep$i.mp4"
+            )
+        }
+
+        // Episode 1 is watched on Trakt
+        repository.saveTmdbIdForSeries(seriesId, seriesTmdbId)
+        val traktSet = setOf("episode:250123:1:1")
+        repository.updateTraktWatchedSet(traktSet)
+
+        val nextEp = repository.getNextUnwatchedEpisode(seriesId, episodes)
+        assertNotNull(nextEp)
+        assertEquals(2, nextEp!!.episodeNum)
+    }
+
+    @Test
+    fun testWatchedFlowEmitsUnionOfLocalAndTrakt() {
+        val repository = DataRepositoryImpl.createForTest()
+
+        val localMovieId = "local_movie_99"
+        val traktSet = setOf("movie:438631")
+
+        repository.markWatched(localMovieId)
+        repository.updateTraktWatchedSet(traktSet)
+
+        val unionSet = repository.watchedItemIdsFlow.value
+        assertTrue(unionSet.contains(localMovieId))
+        assertTrue(unionSet.contains("movie:438631"))
     }
 }

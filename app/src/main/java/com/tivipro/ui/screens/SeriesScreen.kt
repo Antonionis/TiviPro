@@ -437,7 +437,7 @@ fun SeriesScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     itemsIndexed(filteredSeriesList, key = { _, s -> s.id }) { index, series ->
-                        val watchStatus = remember(series.id, watchedSet, uiState.seriesEpisodes) { viewModel.getSeriesWatchStatus(series.id, uiState.seriesEpisodes) }
+                        val watchStatus = remember(series.id, watchedSet, uiState.seriesEpisodes) { viewModel.getSeriesWatchStatus(series, uiState.seriesEpisodes) }
                         SeriesCard(
                             series = series,
                             watchStatus = watchStatus,
