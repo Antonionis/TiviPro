@@ -1237,15 +1237,20 @@ class DataRepositoryImpl private constructor(
         sportsRepository.getSportsEvents(channels)
     }
 
+private val titleCleanCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
 private fun cleanTitleRepo(rawTitle: String): String {
-    var t = rawTitle.trim()
-    t = t.replace(Regex("""\[.*?]"""), " ")
-    t = t.replace(Regex("""\((?:\d{4}|4K|2K|HD|FHD|UHD|1080p|720p|Castellano|ES|ESP|Multi|Dual|Latino|Sub|Subtitulado)\)""", RegexOption.IGNORE_CASE), " ")
-    t = t.replace(Regex("""(?i)^(?:es|esp|spa|lat|dual|multi|4k|fhd|hd|sd|uhd|cine|cinema|vip|3d|\d{2,3})\s*[:|\-–—]\s*"""), "")
-    t = t.replace(Regex("""\b(?:19|20)\d{2}\b"""), " ")
-    t = t.replace(Regex("""(?i)\b(4k|fhd|hd|sd|uhd|hdr|1080p|720p|castellano|español|latino|dual|multi|subtitulado|sub|x264|x265|hevc|mkv|avi|mp4)\b"""), " ")
-    t = t.replace(Regex("""^[\s\-–—:]+|[\s\-–—:]+$"""), "")
-    return t.replace(Regex("""\s+"""), " ").lowercase().trim()
+    if (rawTitle.isBlank()) return ""
+    return titleCleanCache.getOrPut(rawTitle) {
+        var t = rawTitle.trim()
+        t = t.replace(Regex("""\[.*?]"""), " ")
+        t = t.replace(Regex("""\((?:\d{4}|4K|2K|HD|FHD|UHD|1080p|720p|Castellano|ES|ESP|Multi|Dual|Latino|Sub|Subtitulado)\)""", RegexOption.IGNORE_CASE), " ")
+        t = t.replace(Regex("""(?i)^(?:es|esp|spa|lat|dual|multi|4k|fhd|hd|sd|uhd|cine|cinema|vip|3d|\d{2,3})\s*[:|\-–—]\s*"""), "")
+        t = t.replace(Regex("""\b(?:19|20)\d{2}\b"""), " ")
+        t = t.replace(Regex("""(?i)\b(4k|fhd|hd|sd|uhd|hdr|1080p|720p|castellano|español|latino|dual|multi|subtitulado|sub|x264|x265|hevc|mkv|avi|mp4)\b"""), " ")
+        t = t.replace(Regex("""^[\s\-–—:]+|[\s\-–—:]+$"""), "")
+        t.replace(Regex("""\s+"""), " ").lowercase().trim()
+    }
 }
 
     override suspend fun searchContent(query: String): SearchResult = withContext(Dispatchers.IO) {
@@ -1452,13 +1457,23 @@ private fun cleanTitleRepo(rawTitle: String): String {
         publishWatchedFlow()
     }
 
+    @Volatile
+    private var hasTraktMovieTitleKeys: Boolean = false
+    @Volatile
+    private var hasTraktSeriesTitleKeys: Boolean = false
+
     private val traktWatchedSet = mutableSetOf<String>().apply {
-        addAll(prefs?.getStringSet("trakt_watched_set", emptySet()) ?: emptySet())
+        val loaded = prefs?.getStringSet("trakt_watched_set", emptySet()) ?: emptySet()
+        addAll(loaded)
+        hasTraktMovieTitleKeys = loaded.any { it.startsWith("movie_title:") }
+        hasTraktSeriesTitleKeys = loaded.any { it.startsWith("show_title:") || it.startsWith("episode_title:") }
     }
 
     override fun updateTraktWatchedSet(newSet: Set<String>) {
         traktWatchedSet.clear()
         traktWatchedSet.addAll(newSet)
+        hasTraktMovieTitleKeys = newSet.any { it.startsWith("movie_title:") }
+        hasTraktSeriesTitleKeys = newSet.any { it.startsWith("show_title:") || it.startsWith("episode_title:") }
         prefs?.edit()?.putStringSet("trakt_watched_set", traktWatchedSet.toSet())?.apply()
         publishWatchedFlow()
     }
@@ -1471,8 +1486,10 @@ private fun cleanTitleRepo(rawTitle: String): String {
         if (tmdbId != null && tmdbId > 0) {
             if (traktWatchedSet.contains("movie:$tmdbId")) return true
         }
-        val cleanName = cleanTitleRepo(movie.name)
-        if (cleanName.isNotBlank() && traktWatchedSet.contains("movie_title:$cleanName")) return true
+        if (hasTraktMovieTitleKeys) {
+            val cleanName = cleanTitleRepo(movie.name)
+            if (cleanName.isNotBlank() && traktWatchedSet.contains("movie_title:$cleanName")) return true
+        }
         return false
     }
 
@@ -1481,7 +1498,7 @@ private fun cleanTitleRepo(rawTitle: String): String {
         if (seriesTmdbId != null && seriesTmdbId > 0) {
             if (traktWatchedSet.contains("episode:$seriesTmdbId:${episode.seasonNum}:${episode.episodeNum}")) return true
         }
-        if (!seriesTitle.isNullOrBlank()) {
+        if (hasTraktSeriesTitleKeys && !seriesTitle.isNullOrBlank()) {
             val cleanShow = cleanTitleRepo(seriesTitle)
             if (cleanShow.isNotBlank() && traktWatchedSet.contains("episode_title:$cleanShow:${episode.seasonNum}:${episode.episodeNum}")) return true
         }
