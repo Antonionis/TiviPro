@@ -112,6 +112,10 @@ interface DataRepository {
     fun isWatched(id: String): Boolean
     fun isMovieWatched(movie: VodMovie): Boolean
     fun isEpisodeWatched(seriesTmdbId: Long?, seriesTitle: String?, episode: Episode): Boolean
+    fun saveTmdbIdForMovie(movieId: String, tmdbId: Long)
+    fun getTmdbIdForMovie(movieId: String): Long?
+    fun saveTmdbIdForSeries(seriesId: String, tmdbId: Long)
+    fun getTmdbIdForSeries(seriesId: String): Long?
     fun updateTraktWatchedSet(newSet: Set<String>)
     fun getTraktWatchedSet(): Set<String>
     fun getWatchedIds(): Set<String>
@@ -149,7 +153,7 @@ interface DataRepository {
     fun buildCatchupStreamUrl(streamId: String, startTimestampSec: Long, durationMinutes: Long): String
 }
 
-class DataRepositoryImpl(
+class DataRepositoryImpl private constructor(
     context: Context? = null,
     private val xtreamRepository: XtreamRepository = XtreamRepositoryImpl(),
     private val m3uRepository: M3URepository = M3URepositoryImpl(),
@@ -164,6 +168,10 @@ class DataRepositoryImpl(
             return instance ?: synchronized(this) {
                 instance ?: DataRepositoryImpl(context.applicationContext).also { instance = it }
             }
+        }
+
+        fun createForTest(): DataRepositoryImpl {
+            return DataRepositoryImpl()
         }
     }
 
@@ -1399,12 +1407,41 @@ private fun cleanTitleRepo(rawTitle: String): String {
             ?.apply()
     }
 
+    private val tmdbMovieIds = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val tmdbSeriesIds = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    override fun saveTmdbIdForMovie(movieId: String, tmdbId: Long) {
+        if (movieId.isBlank() || tmdbId <= 0L) return
+        tmdbMovieIds[movieId] = tmdbId
+        prefs?.edit()?.putLong("tmdb_id_movie_$movieId", tmdbId)?.apply()
+    }
+
+    override fun getTmdbIdForMovie(movieId: String): Long? {
+        if (movieId.isBlank()) return null
+        return tmdbMovieIds[movieId] ?: prefs?.getLong("tmdb_id_movie_$movieId", -1L)?.takeIf { it > 0L }
+    }
+
+    override fun saveTmdbIdForSeries(seriesId: String, tmdbId: Long) {
+        if (seriesId.isBlank() || tmdbId <= 0L) return
+        tmdbSeriesIds[seriesId] = tmdbId
+        prefs?.edit()?.putLong("tmdb_id_series_$seriesId", tmdbId)?.apply()
+    }
+
+    override fun getTmdbIdForSeries(seriesId: String): Long? {
+        if (seriesId.isBlank()) return null
+        return tmdbSeriesIds[seriesId] ?: prefs?.getLong("tmdb_id_series_$seriesId", -1L)?.takeIf { it > 0L }
+    }
+
+    private fun publishWatchedFlow() {
+        _watchedItemIdsFlow.value = watchedItemIds.toSet() + traktWatchedSet.toSet()
+    }
+
     override fun markWatched(id: String) {
         if (id.isBlank()) return
         watchedItemIds.add(id)
         prefs?.edit()?.putStringSet("watched_item_ids", watchedItemIds.toSet())?.apply()
         clearPlaybackPosition(id)
-        _watchedItemIdsFlow.value = watchedItemIds.toSet()
+        publishWatchedFlow()
     }
 
     override fun unmarkWatched(id: String) {
@@ -1412,7 +1449,7 @@ private fun cleanTitleRepo(rawTitle: String): String {
         watchedItemIds.remove(id)
         prefs?.edit()?.putStringSet("watched_item_ids", watchedItemIds.toSet())?.apply()
         clearPlaybackPosition(id)
-        _watchedItemIdsFlow.value = watchedItemIds.toSet()
+        publishWatchedFlow()
     }
 
     private val traktWatchedSet = mutableSetOf<String>().apply {
@@ -1423,14 +1460,14 @@ private fun cleanTitleRepo(rawTitle: String): String {
         traktWatchedSet.clear()
         traktWatchedSet.addAll(newSet)
         prefs?.edit()?.putStringSet("trakt_watched_set", traktWatchedSet.toSet())?.apply()
-        _watchedItemIdsFlow.value = watchedItemIds.toSet() + traktWatchedSet.toSet()
+        publishWatchedFlow()
     }
 
     override fun getTraktWatchedSet(): Set<String> = traktWatchedSet.toSet()
 
     override fun isMovieWatched(movie: VodMovie): Boolean {
         if (watchedItemIds.contains(movie.id)) return true
-        val tmdbId = movie.tmdbId
+        val tmdbId = movie.tmdbId ?: getTmdbIdForMovie(movie.id)
         if (tmdbId != null && tmdbId > 0) {
             if (traktWatchedSet.contains("movie:$tmdbId")) return true
         }
@@ -1453,7 +1490,17 @@ private fun cleanTitleRepo(rawTitle: String): String {
 
     override fun isWatched(id: String): Boolean {
         if (id.isBlank()) return false
-        return watchedItemIds.contains(id)
+        if (watchedItemIds.contains(id)) return true
+        val movie = xtreamVodMovies.firstOrNull { it.id == id }
+        if (movie != null && isMovieWatched(movie)) return true
+        val series = xtreamSeriesList.firstOrNull { it.id == id }
+        if (series != null) {
+            val showTmdbId = series.tmdbId ?: getTmdbIdForSeries(series.id)
+            val cleanShow = cleanTitleRepo(series.name)
+            if (showTmdbId != null && traktWatchedSet.contains("show:$showTmdbId")) return true
+            if (cleanShow.isNotBlank() && traktWatchedSet.contains("show_title:$cleanShow")) return true
+        }
+        return false
     }
 
     override fun getWatchedIds(): Set<String> {
@@ -1467,14 +1514,20 @@ private fun cleanTitleRepo(rawTitle: String): String {
 
     override fun getNextUnwatchedEpisode(seriesId: String, episodes: List<Episode>): Episode? {
         if (episodes.isEmpty()) return null
+        val series = xtreamSeriesList.firstOrNull { it.id == seriesId }
+        val showTmdbId = series?.tmdbId ?: getTmdbIdForSeries(seriesId)
+        val showTitle = series?.name
         val sortedEps = episodes.sortedWith(compareBy({ it.seasonNum }, { it.episodeNum }))
-        val nextEp = sortedEps.firstOrNull { !watchedItemIds.contains(it.id) }
+        val nextEp = sortedEps.firstOrNull { ep -> !isEpisodeWatched(showTmdbId, showTitle, ep) }
         return nextEp ?: sortedEps.firstOrNull()
     }
 
     override fun isSeriesStartedAndUnfinished(seriesId: String, episodes: List<Episode>): Boolean {
         if (episodes.isEmpty()) return watchedItemIds.contains(seriesId)
-        val watchedCount = episodes.count { watchedItemIds.contains(it.id) }
+        val series = xtreamSeriesList.firstOrNull { it.id == seriesId }
+        val showTmdbId = series?.tmdbId ?: getTmdbIdForSeries(seriesId)
+        val showTitle = series?.name
+        val watchedCount = episodes.count { ep -> isEpisodeWatched(showTmdbId, showTitle, ep) }
         val inProgressCount = episodes.count { getPlaybackPosition(it.id) > 5000L }
         return (watchedCount > 0 || inProgressCount > 0) && watchedCount < episodes.size
     }
@@ -1497,17 +1550,18 @@ private fun cleanTitleRepo(rawTitle: String): String {
         if (watchedItemIds.contains(seriesId)) return WatchStatus.COMPLETED
 
         val series = xtreamSeriesList.firstOrNull { it.id == seriesId }
-        val showTmdbId = series?.tmdbId
+        val showTmdbId = series?.tmdbId ?: getTmdbIdForSeries(seriesId)
         val cleanShow = series?.name?.let { cleanTitleRepo(it) } ?: ""
-        if (showTmdbId != null && showTmdbId > 0 && traktWatchedSet.contains("show:$showTmdbId")) {
-            return WatchStatus.COMPLETED
-        }
-        if (cleanShow.isNotBlank() && traktWatchedSet.contains("show_title:$cleanShow")) {
-            return WatchStatus.COMPLETED
-        }
+
+        val hasTraktShowActivity = (showTmdbId != null && showTmdbId > 0 && traktWatchedSet.contains("show:$showTmdbId")) ||
+                (cleanShow.isNotBlank() && traktWatchedSet.contains("show_title:$cleanShow")) ||
+                traktWatchedSet.any { key ->
+                    (showTmdbId != null && showTmdbId > 0 && key.startsWith("episode:$showTmdbId:")) ||
+                    (cleanShow.isNotBlank() && key.startsWith("episode_title:$cleanShow:"))
+                }
 
         if (episodes.isEmpty()) {
-            return WatchStatus.NONE
+            return if (hasTraktShowActivity) WatchStatus.IN_PROGRESS else WatchStatus.NONE
         }
 
         val watchedCount = episodes.count { ep -> isEpisodeWatched(showTmdbId, series?.name, ep) }
@@ -1515,7 +1569,7 @@ private fun cleanTitleRepo(rawTitle: String): String {
 
         return when {
             watchedCount == episodes.size -> WatchStatus.COMPLETED
-            watchedCount > 0 || inProgressCount > 0 -> WatchStatus.IN_PROGRESS
+            watchedCount > 0 || inProgressCount > 0 || hasTraktShowActivity -> WatchStatus.IN_PROGRESS
             else -> WatchStatus.NONE
         }
     }
@@ -1524,17 +1578,18 @@ private fun cleanTitleRepo(rawTitle: String): String {
         if (series.id.isBlank()) return WatchStatus.NONE
         if (watchedItemIds.contains(series.id)) return WatchStatus.COMPLETED
 
-        val showTmdbId = series.tmdbId
+        val showTmdbId = series.tmdbId ?: getTmdbIdForSeries(series.id)
         val cleanShow = cleanTitleRepo(series.name)
-        if (showTmdbId != null && showTmdbId > 0 && traktWatchedSet.contains("show:$showTmdbId")) {
-            return WatchStatus.COMPLETED
-        }
-        if (cleanShow.isNotBlank() && traktWatchedSet.contains("show_title:$cleanShow")) {
-            return WatchStatus.COMPLETED
-        }
+
+        val hasTraktShowActivity = (showTmdbId != null && showTmdbId > 0 && traktWatchedSet.contains("show:$showTmdbId")) ||
+                (cleanShow.isNotBlank() && traktWatchedSet.contains("show_title:$cleanShow")) ||
+                traktWatchedSet.any { key ->
+                    (showTmdbId != null && showTmdbId > 0 && key.startsWith("episode:$showTmdbId:")) ||
+                    (cleanShow.isNotBlank() && key.startsWith("episode_title:$cleanShow:"))
+                }
 
         if (episodes.isEmpty()) {
-            return WatchStatus.NONE
+            return if (hasTraktShowActivity) WatchStatus.IN_PROGRESS else WatchStatus.NONE
         }
 
         val watchedCount = episodes.count { ep -> isEpisodeWatched(showTmdbId, series.name, ep) }
@@ -1542,7 +1597,7 @@ private fun cleanTitleRepo(rawTitle: String): String {
 
         return when {
             watchedCount == episodes.size -> WatchStatus.COMPLETED
-            watchedCount > 0 || inProgressCount > 0 -> WatchStatus.IN_PROGRESS
+            watchedCount > 0 || inProgressCount > 0 || hasTraktShowActivity -> WatchStatus.IN_PROGRESS
             else -> WatchStatus.NONE
         }
     }

@@ -193,6 +193,10 @@ class VodViewModel(
         return repository.getNextUnwatchedEpisode(seriesId, episodes)
     }
 
+    fun isMovieWatched(movie: VodMovie): Boolean {
+        return repository.isMovieWatched(movie)
+    }
+
     fun isMovieWatched(movieId: String): Boolean {
         return repository.isWatched(movieId)
     }
@@ -205,8 +209,16 @@ class VodViewModel(
         return repository.isWatched(episodeId)
     }
 
+    fun getMovieWatchStatus(movie: VodMovie): com.tivipro.data.repository.WatchStatus {
+        return repository.getMovieWatchStatus(movie)
+    }
+
     fun getMovieWatchStatus(movieId: String): com.tivipro.data.repository.WatchStatus {
         return repository.getMovieWatchStatus(movieId)
+    }
+
+    fun getSeriesWatchStatus(series: Series, episodes: List<Episode>): com.tivipro.data.repository.WatchStatus {
+        return repository.getSeriesWatchStatus(series, episodes)
     }
 
     fun getSeriesWatchStatus(seriesId: String, episodes: List<Episode>): com.tivipro.data.repository.WatchStatus {

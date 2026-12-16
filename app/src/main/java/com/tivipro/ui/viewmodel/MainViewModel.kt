@@ -52,7 +52,7 @@ data class PlaybackTarget(
 )
 
 class MainViewModel(
-    val repository: DataRepository = DataRepositoryImpl()
+    val repository: DataRepository = DataRepositoryImpl.getInstance(com.tivipro.TiviProApplication.instance)
 ) : ViewModel() {
 
     val isLoggedIn: StateFlow<Boolean> = repository.isLoggedIn

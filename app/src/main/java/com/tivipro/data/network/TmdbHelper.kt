@@ -434,6 +434,13 @@ object TmdbHelper {
 
     suspend fun enrichMovie(movie: VodMovie): VodMovie {
         val detail = fetchTmdbMovieDetail(movie.name) ?: return movie
+        val resolvedTmdbId = detail.tmdbId ?: movie.tmdbId
+        if (resolvedTmdbId != null && resolvedTmdbId > 0) {
+            try {
+                com.tivipro.data.repository.DataRepositoryImpl.getInstance(com.tivipro.TiviProApplication.instance)
+                    .saveTmdbIdForMovie(movie.id, resolvedTmdbId)
+            } catch (_: Exception) {}
+        }
         return movie.copy(
             description = detail.overview ?: movie.description,
             rating = detail.rating ?: movie.rating,
@@ -446,7 +453,7 @@ object TmdbHelper {
             releaseDate = detail.releaseDate ?: movie.releaseDate,
             trailerUrl = detail.trailerUrl ?: movie.trailerUrl,
             cast = if (detail.cast.isNotEmpty()) detail.cast else movie.cast,
-            tmdbId = detail.tmdbId ?: movie.tmdbId
+            tmdbId = resolvedTmdbId
         )
     }
 
@@ -589,6 +596,13 @@ object TmdbHelper {
 
     suspend fun enrichSeries(series: Series): Series {
         val detail = fetchTmdbSeriesDetail(series.name) ?: return series
+        val resolvedTmdbId = detail.tmdbId ?: series.tmdbId
+        if (resolvedTmdbId != null && resolvedTmdbId > 0) {
+            try {
+                com.tivipro.data.repository.DataRepositoryImpl.getInstance(com.tivipro.TiviProApplication.instance)
+                    .saveTmdbIdForSeries(series.id, resolvedTmdbId)
+            } catch (_: Exception) {}
+        }
         return series.copy(
             overview = detail.overview ?: series.overview,
             rating = detail.rating ?: series.rating,
@@ -599,7 +613,7 @@ object TmdbHelper {
             genres = detail.genres ?: series.genres,
             certification = detail.certification ?: series.certification,
             cast = if (detail.cast.isNotEmpty()) detail.cast else series.cast,
-            tmdbId = detail.tmdbId ?: series.tmdbId
+            tmdbId = resolvedTmdbId
         )
     }
 }

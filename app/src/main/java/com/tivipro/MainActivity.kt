@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
     fun verificarDispositivo() {
         lifecycleScope.launch {
             val status = DeviceManager.verificarDispositivo(this@MainActivity)
-            DataRepositoryImpl(applicationContext).setPremiumStatus(status.isPremium)
+            DataRepositoryImpl.getInstance(applicationContext).setPremiumStatus(status.isPremium)
             if (status.isBlocked) {
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Acceso denegado")

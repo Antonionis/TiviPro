@@ -204,42 +204,52 @@ object TraktScrobbleHelper {
         }
     }
 
-    suspend fun fetchAllWatchedMovies(repo: TraktRepository = repository): List<TraktWatchedMovie> {
+    suspend fun fetchAllWatchedMovies(repo: TraktRepository = repository): TraktResult<List<TraktWatchedMovie>> {
         val all = mutableListOf<TraktWatchedMovie>()
         var page = 1
         val limit = 100
         while (true) {
             val res = repo.getWatchedMovies(page = page, limit = limit)
-            if (res is TraktResult.Success) {
-                val list = res.data
-                if (list.isEmpty()) break
-                all.addAll(list)
-                if (list.size < limit) break
-                page++
-            } else {
-                break
+            when (res) {
+                is TraktResult.Success -> {
+                    val list = res.data
+                    if (list.isEmpty()) break
+                    all.addAll(list)
+                    if (list.size < limit) break
+                    page++
+                }
+                is TraktResult.Error -> return res
+                is TraktResult.SessionExpired -> return res
+                is TraktResult.LimitExceeded -> return res
+                is TraktResult.VipRequired -> return res
+                is TraktResult.RateLimitExceeded -> return TraktResult.Error(message = "Rate limit exceeded")
             }
         }
-        return all
+        return TraktResult.Success(all)
     }
 
-    suspend fun fetchAllWatchedShows(repo: TraktRepository = repository): List<TraktWatchedShow> {
+    suspend fun fetchAllWatchedShows(repo: TraktRepository = repository): TraktResult<List<TraktWatchedShow>> {
         val all = mutableListOf<TraktWatchedShow>()
         var page = 1
         val limit = 100
         while (true) {
             val res = repo.getWatchedShows(page = page, limit = limit)
-            if (res is TraktResult.Success) {
-                val list = res.data
-                if (list.isEmpty()) break
-                all.addAll(list)
-                if (list.size < limit) break
-                page++
-            } else {
-                break
+            when (res) {
+                is TraktResult.Success -> {
+                    val list = res.data
+                    if (list.isEmpty()) break
+                    all.addAll(list)
+                    if (list.size < limit) break
+                    page++
+                }
+                is TraktResult.Error -> return res
+                is TraktResult.SessionExpired -> return res
+                is TraktResult.LimitExceeded -> return res
+                is TraktResult.VipRequired -> return res
+                is TraktResult.RateLimitExceeded -> return TraktResult.Error(message = "Rate limit exceeded")
             }
         }
-        return all
+        return TraktResult.Success(all)
     }
 
     suspend fun syncTraktHistoryToApp(
@@ -285,7 +295,12 @@ object TraktScrobbleHelper {
                 val newTraktSet = mutableSetOf<String>()
 
                 // 2. Download Watched Movies with Pagination
-                val watchedMovies = fetchAllWatchedMovies(traktRepo)
+                val moviesRes = fetchAllWatchedMovies(traktRepo)
+                if (moviesRes !is TraktResult.Success) {
+                    Log.e("TraktSync", "Error fetching movies from Trakt. Aborting sync without modifying set.")
+                    return@withContext
+                }
+                val watchedMovies = moviesRes.data
                 for (item in watchedMovies) {
                     val tmdbId = item.movie?.ids?.tmdb
                     if (tmdbId != null && tmdbId > 0) {
@@ -298,7 +313,12 @@ object TraktScrobbleHelper {
                 }
 
                 // 3. Download Watched Shows/Episodes with Pagination
-                val watchedShows = fetchAllWatchedShows(traktRepo)
+                val showsRes = fetchAllWatchedShows(traktRepo)
+                if (showsRes !is TraktResult.Success) {
+                    Log.e("TraktSync", "Error fetching shows from Trakt. Aborting sync without modifying set.")
+                    return@withContext
+                }
+                val watchedShows = showsRes.data
                 for (item in watchedShows) {
                     val showTmdbId = item.show?.ids?.tmdb
                     val showTitle = item.show?.title?.let { cleanTitle(it) }

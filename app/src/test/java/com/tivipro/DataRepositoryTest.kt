@@ -17,7 +17,7 @@ class DataRepositoryTest {
 
     @Before
     fun setUp() {
-        repository = DataRepositoryImpl()
+        repository = DataRepositoryImpl.createForTest()
     }
 
     @Test
