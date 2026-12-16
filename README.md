@@ -37,6 +37,13 @@
 * **Enriquecimiento TMDB**: Integración con The Movie Database para sinopsis, fechas de estreno y puntuaciones por estrellas.
 * **Mosaico Adaptativo**: Rejilla optimizada que se escala automáticamente según el tamaño de la pantalla.
 
+### 🔄 Sincronización con Trakt.tv
+
+- **Cuenta Trakt**: Conecta tu cuenta de Trakt.tv desde los ajustes de la aplicación.
+- **Historial sincronizado**: Las películas y episodios que marques como vistos en TiviPro se registran en tu historial de Trakt.
+- **Progreso entre dispositivos**: Sincroniza tu progreso de películas y series para continuar viendo donde lo dejaste.
+- **Estado de visionado**: Consulta en la app qué películas y episodios tienes ya vistos según tu cuenta de Trakt.
+
 ### 💾 Copia de Seguridad y Restauración Local
 * **Buscador de Archivos del Sistema**: Exportación e importación de favoritos y categorías en formato JSON (`tivipro_backup.json`).
 * **Reordenación de Categorías**: Reorganiza las categorías mediante botones dobles (`[ ⏫ ]` y `[ ⏬ ]`) y oculta grupos de canales no deseados.
