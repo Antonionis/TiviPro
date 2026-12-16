@@ -114,15 +114,26 @@ fun SeriesScreen(
 
     LaunchedEffect(uiState.seriesList, debouncedQuery, hideWatched, watchedSet) {
         val query = debouncedQuery.trim()
+        val allSeries = uiState.seriesList
+
+        if (query.isBlank() && !hideWatched) {
+            filteredSeriesList = allSeries
+            return@LaunchedEffect
+        }
+
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val result = uiState.seriesList.filter { series ->
+            val result = allSeries.filter { series ->
                 val matchesQuery = query.isBlank() || series.name.contains(query, ignoreCase = true)
-                val matchesHide = if (hideWatched) {
+                if (!matchesQuery) return@filter false
+
+                if (hideWatched) {
                     val status = viewModel.getSeriesWatchStatus(series, emptyList())
                     val isCompletedLocally = viewModel.isSeriesWatched(series.id)
-                    status != com.tivipro.data.repository.WatchStatus.COMPLETED && !isCompletedLocally
-                } else true
-                matchesQuery && matchesHide
+                    if (status == com.tivipro.data.repository.WatchStatus.COMPLETED || isCompletedLocally) {
+                        return@filter false
+                    }
+                }
+                true
             }
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 filteredSeriesList = result

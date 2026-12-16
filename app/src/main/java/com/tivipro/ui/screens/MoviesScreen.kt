@@ -120,12 +120,23 @@ fun MoviesScreen(
 
     LaunchedEffect(uiState.vodMovies, debouncedQuery, hideWatched, watchedSet) {
         val query = debouncedQuery.trim()
+        val allMovies = uiState.vodMovies
+
+        if (query.isBlank() && !hideWatched) {
+            filteredMovies = allMovies
+            return@LaunchedEffect
+        }
+
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val result = uiState.vodMovies.filter { movie ->
+            val result = allMovies.filter { movie ->
                 val matchesQuery = query.isBlank() || movie.name.contains(query, ignoreCase = true)
-                val isWatched = viewModel.isMovieWatched(movie)
-                val matchesHide = if (hideWatched) !isWatched else true
-                matchesQuery && matchesHide
+                if (!matchesQuery) return@filter false
+
+                if (hideWatched) {
+                    val isWatched = viewModel.isMovieWatched(movie)
+                    if (isWatched) return@filter false
+                }
+                true
             }
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 filteredMovies = result
