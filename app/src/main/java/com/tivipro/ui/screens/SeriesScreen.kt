@@ -48,6 +48,9 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.CardDefaults
@@ -266,59 +269,78 @@ fun SeriesScreen(
                     var isSearchFocused by remember { mutableStateOf(false) }
 
                     // Real-time Search Box for SERIES
-                    OutlinedTextField(
+                    @OptIn(ExperimentalMaterial3Api::class)
+                    BasicTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = {
-                            Text(
-                                text = "Buscar serie...",
-                                fontSize = 11.sp,
-                                color = TextMuted,
-                                maxLines = 1
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = "Buscar serie",
-                                tint = if (isSearchFocused) FocusBlue else OrangePrimary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { searchQuery = "" },
-                                    modifier = Modifier.size(18.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Limpiar",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                }
-                            }
-                        },
                         singleLine = true,
                         textStyle = TextStyle(
                             color = Color.White,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color(0xFF1B1B2C),
-                            unfocusedContainerColor = Color(0xFF1B1B2C),
-                            focusedBorderColor = FocusBlue,
-                            unfocusedBorderColor = Color(0xFF33334A),
-                            cursorColor = FocusBlue,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(16.dp),
+                        cursorBrush = SolidColor(FocusBlue),
+                        decorationBox = { innerTextField ->
+                            OutlinedTextFieldDefaults.DecorationBox(
+                                value = searchQuery,
+                                innerTextField = innerTextField,
+                                enabled = true,
+                                singleLine = true,
+                                visualTransformation = VisualTransformation.None,
+                                interactionSource = remember { MutableInteractionSource() },
+                                placeholder = {
+                                    Text(
+                                        text = "Buscar serie...",
+                                        fontSize = 10.5.sp,
+                                        color = TextMuted,
+                                        maxLines = 1
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = "Buscar serie",
+                                        tint = if (isSearchFocused) FocusBlue else OrangePrimary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (searchQuery.isNotEmpty()) {
+                                        IconButton(
+                                            onClick = { searchQuery = "" },
+                                            modifier = Modifier.size(16.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Limpiar",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                        }
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                container = {
+                                    OutlinedTextFieldDefaults.Container(
+                                        enabled = true,
+                                        isError = false,
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = Color(0xFF1B1B2C),
+                                            unfocusedContainerColor = Color(0xFF1B1B2C),
+                                            focusedBorderColor = FocusBlue,
+                                            unfocusedBorderColor = Color(0xFF33334A)
+                                        ),
+                                        shape = RoundedCornerShape(16.dp),
+                                        focusedBorderThickness = 2.dp,
+                                        unfocusedBorderThickness = 1.dp
+                                    )
+                                }
+                            )
+                        },
                         modifier = Modifier
                             .width(if (isCompactWidth) 140.dp else 180.dp)
-                            .height(40.dp)
+                            .height(36.dp)
                             .onFocusChanged { state ->
                                 isSearchFocused = state.isFocused
                                 if (state.isFocused) {
