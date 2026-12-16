@@ -37,11 +37,41 @@ class TraktViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ==========================================
-    // 1. Mobile PKCE Flow
+    // 1. Mobile & TV Device Activation Flow
     // ==========================================
 
     fun loginWithMobileBrowser(context: Context) {
-        authManager.launchOAuthPKCE(context)
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
+            when (val result = authManager.requestDeviceCode()) {
+                is TraktResult.Success -> {
+                    val deviceCodeInfo = result.data
+                    val userCode = deviceCodeInfo.userCode
+                    val url = if (userCode.isNotBlank()) "https://trakt.tv/activate/$userCode" else deviceCodeInfo.verificationUrl
+
+                    val customTabsIntent = androidx.browser.customtabs.CustomTabsIntent.Builder().build()
+                    try {
+                        customTabsIntent.launchUrl(context, Uri.parse(url))
+                    } catch (_: Exception) {
+                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
+                        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    }
+
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        statusMessage = "Esperando autorización en $url..."
+                    )
+                    pollDeviceCode(deviceCodeInfo)
+                }
+                is TraktResult.Error -> {
+                    _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = result.message)
+                }
+                else -> {
+                    _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = "Error al obtener código de dispositivo")
+                }
+            }
+        }
     }
 
     fun handleDeepLinkRedirect(uri: Uri) {
