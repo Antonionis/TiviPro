@@ -21,5 +21,6 @@ data class Series(
     val certification: String? = null,
     val seasons: List<SeasonInfo> = emptyList(),
     val isFavorite: Boolean = false,
-    val cast: List<CastMember> = emptyList()
+    val cast: List<CastMember> = emptyList(),
+    val tmdbId: Long? = null
 )

@@ -31,7 +31,7 @@ data class VodUiState(
 )
 
 class VodViewModel(
-    private val repository: DataRepository
+    val repository: DataRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(VodUiState())
@@ -65,6 +65,14 @@ class VodViewModel(
                     seriesList = series,
                     isLoading = false
                 )
+
+                // Background Sync Watched History from Trakt.tv -> App
+                viewModelScope.launch {
+                    com.tivipro.data.trakt.TraktScrobbleHelper.syncTraktHistoryToApp(
+                        context = com.tivipro.TiviProApplication.instance,
+                        dataRepo = repository
+                    )
+                }
             } catch (_: Exception) {
                 _uiState.value = _uiState.value.copy(isLoading = false)
             }
@@ -166,10 +174,19 @@ class VodViewModel(
 
     fun markMovieWatched(movie: VodMovie) {
         repository.markWatched(movie.id)
+        com.tivipro.data.trakt.TraktScrobbleHelper.markMovieWatchedInTrakt(
+            context = com.tivipro.TiviProApplication.instance,
+            movie = movie
+        )
     }
 
     fun markEpisodeWatched(seriesId: String, episode: Episode, seriesTitle: String = "") {
         repository.markEpisodeWatched(seriesId, episode.id)
+        com.tivipro.data.trakt.TraktScrobbleHelper.markEpisodeWatchedInTrakt(
+            context = com.tivipro.TiviProApplication.instance,
+            seriesTitle = seriesTitle.ifBlank { _uiState.value.selectedSeries?.name ?: "Serie" },
+            episode = episode
+        )
     }
 
     fun getNextUnwatchedEpisode(seriesId: String, episodes: List<Episode>): Episode? {

@@ -15,6 +15,9 @@ class TiviProApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        try {
+            com.tivipro.data.trakt.TraktNetworkModule.initialize(this)
+        } catch (_: Exception) {}
     }
 
     override fun newImageLoader(): ImageLoader {

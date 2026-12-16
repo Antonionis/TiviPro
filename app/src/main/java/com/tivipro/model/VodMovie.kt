@@ -23,5 +23,6 @@ data class VodMovie(
     val genres: String? = null,
     val certification: String? = null,
     val trailerUrl: String? = null,
-    val cast: List<CastMember> = emptyList()
+    val cast: List<CastMember> = emptyList(),
+    val tmdbId: Long? = null
 )

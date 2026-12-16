@@ -36,6 +36,18 @@ enum class WatchStatus {
     COMPLETED
 }
 
+fun formatTimeMs(timeMs: Long): String {
+    val totalSeconds = (timeMs / 1000).coerceAtLeast(0)
+    val seconds = totalSeconds % 60
+    val minutes = (totalSeconds / 60) % 60
+    val hours = totalSeconds / 3600
+    return if (hours > 0) {
+        String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(java.util.Locale.US, "%02d:%02d", minutes, seconds)
+    }
+}
+
 data class XtreamServerAccount(
     val serverUrl: String,
     val username: String,
@@ -94,15 +106,28 @@ interface DataRepository {
     fun getRecentChannels(): List<LiveChannel>
     fun clearRecentChannels()
 
+    val watchedItemIdsFlow: kotlinx.coroutines.flow.StateFlow<Set<String>>
     fun markWatched(id: String)
+    fun unmarkWatched(id: String)
     fun isWatched(id: String): Boolean
+    fun isMovieWatched(movie: VodMovie): Boolean
+    fun isEpisodeWatched(seriesTmdbId: Long?, seriesTitle: String?, episode: Episode): Boolean
+    fun updateTraktWatchedSet(newSet: Set<String>)
+    fun getTraktWatchedSet(): Set<String>
     fun getWatchedIds(): Set<String>
     fun markEpisodeWatched(seriesId: String, episodeId: String)
     fun getNextUnwatchedEpisode(seriesId: String, episodes: List<Episode>): Episode?
     fun isSeriesStartedAndUnfinished(seriesId: String, episodes: List<Episode>): Boolean
     fun getMovieWatchStatus(movieId: String): WatchStatus
+    fun getMovieWatchStatus(movie: VodMovie): WatchStatus
     fun getSeriesWatchStatus(seriesId: String, episodes: List<Episode>): WatchStatus
+    fun getSeriesWatchStatus(series: Series, episodes: List<Episode>): WatchStatus
     fun getEpisodeWatchStatus(episodeId: String): WatchStatus
+
+    fun savePlaybackPosition(id: String, positionMs: Long, durationMs: Long)
+    fun getPlaybackPosition(id: String): Long
+    fun getPlaybackDuration(id: String): Long
+    fun clearPlaybackPosition(id: String)
 
     suspend fun refreshData()
     fun getHiddenCategoryIds(): Set<String>
@@ -147,7 +172,22 @@ class DataRepositoryImpl(
     }
 
     private val prefs: SharedPreferences? by lazy {
-        appContext?.getSharedPreferences("tivipro_session", Context.MODE_PRIVATE)
+        appContext?.let { ctx ->
+            try {
+                val masterKey = androidx.security.crypto.MasterKey.Builder(ctx)
+                    .setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM)
+                    .build()
+                androidx.security.crypto.EncryptedSharedPreferences.create(
+                    ctx,
+                    "tivipro_secure_session",
+                    masterKey,
+                    androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                )
+            } catch (_: Exception) {
+                ctx.getSharedPreferences("tivipro_session", Context.MODE_PRIVATE)
+            }
+        }
     }
 
     private val _isLoggedIn = MutableStateFlow(
@@ -184,9 +224,15 @@ class DataRepositoryImpl(
     private val _activePlaylist = MutableStateFlow<com.tivipro.model.SavedPlaylist?>(null)
     override val activePlaylist: StateFlow<com.tivipro.model.SavedPlaylist?> = _activePlaylist.asStateFlow()
 
+    init {
+        val savedDoh = prefs?.getBoolean("doh_enabled", true) ?: true
+        com.tivipro.data.network.NetworkModule.setDohEnabled(savedDoh)
+    }
+
     override val isDohEnabled: StateFlow<Boolean> = com.tivipro.data.network.NetworkModule.isDohEnabled
 
     override fun setDohEnabled(enabled: Boolean) {
+        prefs?.edit()?.putBoolean("doh_enabled", enabled)?.apply()
         com.tivipro.data.network.NetworkModule.setDohEnabled(enabled)
     }
 
@@ -259,11 +305,11 @@ class DataRepositoryImpl(
     }
 
     override fun getOkHttpClient(): okhttp3.OkHttpClient {
-        return com.tivipro.data.network.NetworkModule.getOkHttpClient()
+        return com.tivipro.data.network.NetworkModule.getOkHttpClient(isDohEnabled.value)
     }
 
     override fun getPlayerOkHttpClient(): okhttp3.OkHttpClient {
-        return com.tivipro.data.network.NetworkModule.getPlayerOkHttpClient()
+        return com.tivipro.data.network.NetworkModule.getPlayerOkHttpClient(isDohEnabled.value)
     }
 
     private var cachedM3uResult: com.tivipro.data.parser.M3UParseResult? = null
@@ -467,8 +513,8 @@ class DataRepositoryImpl(
                 savedAtLeastOne = true
             }
 
-            // Save as goaltv_backup.json and tivipro_backup.json
-            val filenames = listOf("goaltv_backup.json", "tivipro_backup.json")
+            // Save as tivipro_backup.json
+            val filenames = listOf("tivipro_backup.json")
 
             // 1. Try Internal Files Dir
             try {
@@ -528,9 +574,9 @@ class DataRepositoryImpl(
     override fun importLocalBackup(): Boolean {
         return try {
             var rawJson = ""
-            val filenames = listOf("tivipro_backup.json", "goaltv_backup.json")
+            val filenames = listOf("tivipro_backup.json")
 
-            // 1. Check Public Downloads first (for tivipro_backup.json then goaltv_backup.json)
+            // 1. Check Public Downloads first (for tivipro_backup.json)
             val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
             if (downloadsDir != null && downloadsDir.exists()) {
                 for (fn in filenames) {
@@ -1183,6 +1229,17 @@ class DataRepositoryImpl(
         sportsRepository.getSportsEvents(channels)
     }
 
+private fun cleanTitleRepo(rawTitle: String): String {
+    var t = rawTitle.trim()
+    t = t.replace(Regex("""\[.*?]"""), " ")
+    t = t.replace(Regex("""\((?:\d{4}|4K|2K|HD|FHD|UHD|1080p|720p|Castellano|ES|ESP|Multi|Dual|Latino|Sub|Subtitulado)\)""", RegexOption.IGNORE_CASE), " ")
+    t = t.replace(Regex("""(?i)^(?:es|esp|spa|lat|dual|multi|4k|fhd|hd|sd|uhd|cine|cinema|vip|3d|\d{2,3})\s*[:|\-–—]\s*"""), "")
+    t = t.replace(Regex("""\b(?:19|20)\d{2}\b"""), " ")
+    t = t.replace(Regex("""(?i)\b(4k|fhd|hd|sd|uhd|hdr|1080p|720p|castellano|español|latino|dual|multi|subtitulado|sub|x264|x265|hevc|mkv|avi|mp4)\b"""), " ")
+    t = t.replace(Regex("""^[\s\-–—:]+|[\s\-–—:]+$"""), "")
+    return t.replace(Regex("""\s+"""), " ").lowercase().trim()
+}
+
     override suspend fun searchContent(query: String): SearchResult = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext SearchResult()
         val q = query.trim().lowercase()
@@ -1297,11 +1354,101 @@ class DataRepositoryImpl(
     private val watchedItemIds = mutableSetOf<String>().apply {
         addAll(prefs?.getStringSet("watched_item_ids", emptySet()) ?: emptySet())
     }
+    private val _watchedItemIdsFlow = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(watchedItemIds.toSet())
+    override val watchedItemIdsFlow: kotlinx.coroutines.flow.StateFlow<Set<String>> = _watchedItemIdsFlow.asStateFlow()
+
+    private val playbackPositions = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val playbackDurations = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    override fun savePlaybackPosition(id: String, positionMs: Long, durationMs: Long) {
+        if (id.isBlank()) return
+        if (durationMs > 0 && (positionMs >= (durationMs * 0.95).toLong() || (durationMs - positionMs) < 15000L)) {
+            markWatched(id)
+            clearPlaybackPosition(id)
+        } else if (positionMs > 5000L) {
+            playbackPositions[id] = positionMs
+            playbackDurations[id] = durationMs
+            prefs?.edit()
+                ?.putLong("playback_pos_$id", positionMs)
+                ?.putLong("playback_dur_$id", durationMs)
+                ?.apply()
+        }
+    }
+
+    override fun getPlaybackPosition(id: String): Long {
+        if (id.isBlank()) return 0L
+        return playbackPositions.getOrPut(id) {
+            prefs?.getLong("playback_pos_$id", 0L) ?: 0L
+        }
+    }
+
+    override fun getPlaybackDuration(id: String): Long {
+        if (id.isBlank()) return 0L
+        return playbackDurations.getOrPut(id) {
+            prefs?.getLong("playback_dur_$id", 0L) ?: 0L
+        }
+    }
+
+    override fun clearPlaybackPosition(id: String) {
+        if (id.isBlank()) return
+        playbackPositions.remove(id)
+        playbackDurations.remove(id)
+        prefs?.edit()
+            ?.remove("playback_pos_$id")
+            ?.remove("playback_dur_$id")
+            ?.apply()
+    }
 
     override fun markWatched(id: String) {
         if (id.isBlank()) return
         watchedItemIds.add(id)
         prefs?.edit()?.putStringSet("watched_item_ids", watchedItemIds.toSet())?.apply()
+        clearPlaybackPosition(id)
+        _watchedItemIdsFlow.value = watchedItemIds.toSet()
+    }
+
+    override fun unmarkWatched(id: String) {
+        if (id.isBlank()) return
+        watchedItemIds.remove(id)
+        prefs?.edit()?.putStringSet("watched_item_ids", watchedItemIds.toSet())?.apply()
+        clearPlaybackPosition(id)
+        _watchedItemIdsFlow.value = watchedItemIds.toSet()
+    }
+
+    private val traktWatchedSet = mutableSetOf<String>().apply {
+        addAll(prefs?.getStringSet("trakt_watched_set", emptySet()) ?: emptySet())
+    }
+
+    override fun updateTraktWatchedSet(newSet: Set<String>) {
+        traktWatchedSet.clear()
+        traktWatchedSet.addAll(newSet)
+        prefs?.edit()?.putStringSet("trakt_watched_set", traktWatchedSet.toSet())?.apply()
+        _watchedItemIdsFlow.value = watchedItemIds.toSet() + traktWatchedSet.toSet()
+    }
+
+    override fun getTraktWatchedSet(): Set<String> = traktWatchedSet.toSet()
+
+    override fun isMovieWatched(movie: VodMovie): Boolean {
+        if (watchedItemIds.contains(movie.id)) return true
+        val tmdbId = movie.tmdbId
+        if (tmdbId != null && tmdbId > 0) {
+            if (traktWatchedSet.contains("movie:$tmdbId")) return true
+        }
+        val cleanName = cleanTitleRepo(movie.name)
+        if (cleanName.isNotBlank() && traktWatchedSet.contains("movie_title:$cleanName")) return true
+        return false
+    }
+
+    override fun isEpisodeWatched(seriesTmdbId: Long?, seriesTitle: String?, episode: Episode): Boolean {
+        if (watchedItemIds.contains(episode.id)) return true
+        if (seriesTmdbId != null && seriesTmdbId > 0) {
+            if (traktWatchedSet.contains("episode:$seriesTmdbId:${episode.seasonNum}:${episode.episodeNum}")) return true
+        }
+        if (!seriesTitle.isNullOrBlank()) {
+            val cleanShow = cleanTitleRepo(seriesTitle)
+            if (cleanShow.isNotBlank() && traktWatchedSet.contains("episode_title:$cleanShow:${episode.seasonNum}:${episode.episodeNum}")) return true
+        }
+        return false
     }
 
     override fun isWatched(id: String): Boolean {
@@ -1328,30 +1475,81 @@ class DataRepositoryImpl(
     override fun isSeriesStartedAndUnfinished(seriesId: String, episodes: List<Episode>): Boolean {
         if (episodes.isEmpty()) return watchedItemIds.contains(seriesId)
         val watchedCount = episodes.count { watchedItemIds.contains(it.id) }
-        return watchedCount > 0 && watchedCount < episodes.size
+        val inProgressCount = episodes.count { getPlaybackPosition(it.id) > 5000L }
+        return (watchedCount > 0 || inProgressCount > 0) && watchedCount < episodes.size
     }
 
     override fun getMovieWatchStatus(movieId: String): WatchStatus {
         if (movieId.isBlank()) return WatchStatus.NONE
-        return if (watchedItemIds.contains(movieId)) WatchStatus.COMPLETED else WatchStatus.NONE
+        if (watchedItemIds.contains(movieId)) return WatchStatus.COMPLETED
+        val movie = xtreamVodMovies.firstOrNull { it.id == movieId }
+        if (movie != null && isMovieWatched(movie)) return WatchStatus.COMPLETED
+        return if (getPlaybackPosition(movieId) > 5000L) WatchStatus.IN_PROGRESS else WatchStatus.NONE
+    }
+
+    override fun getMovieWatchStatus(movie: VodMovie): WatchStatus {
+        if (isMovieWatched(movie)) return WatchStatus.COMPLETED
+        return if (getPlaybackPosition(movie.id) > 5000L) WatchStatus.IN_PROGRESS else WatchStatus.NONE
     }
 
     override fun getSeriesWatchStatus(seriesId: String, episodes: List<Episode>): WatchStatus {
         if (seriesId.isBlank()) return WatchStatus.NONE
-        if (episodes.isEmpty()) {
-            return if (watchedItemIds.contains(seriesId)) WatchStatus.IN_PROGRESS else WatchStatus.NONE
+        if (watchedItemIds.contains(seriesId)) return WatchStatus.COMPLETED
+
+        val series = xtreamSeriesList.firstOrNull { it.id == seriesId }
+        val showTmdbId = series?.tmdbId
+        val cleanShow = series?.name?.let { cleanTitleRepo(it) } ?: ""
+        if (showTmdbId != null && showTmdbId > 0 && traktWatchedSet.contains("show:$showTmdbId")) {
+            return WatchStatus.COMPLETED
         }
-        val watchedCount = episodes.count { watchedItemIds.contains(it.id) }
+        if (cleanShow.isNotBlank() && traktWatchedSet.contains("show_title:$cleanShow")) {
+            return WatchStatus.COMPLETED
+        }
+
+        if (episodes.isEmpty()) {
+            return WatchStatus.NONE
+        }
+
+        val watchedCount = episodes.count { ep -> isEpisodeWatched(showTmdbId, series?.name, ep) }
+        val inProgressCount = episodes.count { getPlaybackPosition(it.id) > 5000L }
+
         return when {
             watchedCount == episodes.size -> WatchStatus.COMPLETED
-            watchedCount > 0 -> WatchStatus.IN_PROGRESS
-            watchedItemIds.contains(seriesId) -> WatchStatus.IN_PROGRESS
+            watchedCount > 0 || inProgressCount > 0 -> WatchStatus.IN_PROGRESS
+            else -> WatchStatus.NONE
+        }
+    }
+
+    override fun getSeriesWatchStatus(series: Series, episodes: List<Episode>): WatchStatus {
+        if (series.id.isBlank()) return WatchStatus.NONE
+        if (watchedItemIds.contains(series.id)) return WatchStatus.COMPLETED
+
+        val showTmdbId = series.tmdbId
+        val cleanShow = cleanTitleRepo(series.name)
+        if (showTmdbId != null && showTmdbId > 0 && traktWatchedSet.contains("show:$showTmdbId")) {
+            return WatchStatus.COMPLETED
+        }
+        if (cleanShow.isNotBlank() && traktWatchedSet.contains("show_title:$cleanShow")) {
+            return WatchStatus.COMPLETED
+        }
+
+        if (episodes.isEmpty()) {
+            return WatchStatus.NONE
+        }
+
+        val watchedCount = episodes.count { ep -> isEpisodeWatched(showTmdbId, series.name, ep) }
+        val inProgressCount = episodes.count { getPlaybackPosition(it.id) > 5000L }
+
+        return when {
+            watchedCount == episodes.size -> WatchStatus.COMPLETED
+            watchedCount > 0 || inProgressCount > 0 -> WatchStatus.IN_PROGRESS
             else -> WatchStatus.NONE
         }
     }
 
     override fun getEpisodeWatchStatus(episodeId: String): WatchStatus {
         if (episodeId.isBlank()) return WatchStatus.NONE
-        return if (watchedItemIds.contains(episodeId)) WatchStatus.COMPLETED else WatchStatus.NONE
+        if (watchedItemIds.contains(episodeId)) return WatchStatus.COMPLETED
+        return if (getPlaybackPosition(episodeId) > 5000L) WatchStatus.IN_PROGRESS else WatchStatus.NONE
     }
 }

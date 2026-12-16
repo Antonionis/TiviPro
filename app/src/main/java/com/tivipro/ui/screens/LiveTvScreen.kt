@@ -1,5 +1,6 @@
 ﻿package com.tivipro.ui.screens
 
+import com.tivipro.ui.screens.livetv.MultiviewDialog
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.SolidColor
@@ -230,6 +232,7 @@ fun LiveTvScreen(
         val screenWidth = maxWidth
         val isCompactWidth = screenWidth < 600.dp
         val isCompactHeight = maxHeight < 500.dp
+        val isMobile = isCompactWidth || isCompactHeight
         val horizontalPadding = if (isCompactWidth) 8.dp else 20.dp
         val verticalPadding = if (isCompactHeight) 2.dp else 8.dp
         val computedChannelRowHeight = if (isCompactHeight) 32.dp else 42.dp
@@ -322,6 +325,8 @@ fun LiveTvScreen(
                                         maxLines = 1
                                     )
                                 }
+                                val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+
                                 BasicTextField(
                                     value = searchQuery,
                                     onValueChange = { searchQuery = it },
@@ -333,7 +338,17 @@ fun LiveTvScreen(
                                         lineHeight = 15.sp
                                     ),
                                     cursorBrush = SolidColor(OrangePrimary),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { keyboardController?.show() }
+                                        .onKeyEvent { keyEvent ->
+                                            if (keyEvent.type == KeyEventType.KeyUp &&
+                                                (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
+                                            ) {
+                                                keyboardController?.show()
+                                                true
+                                            } else false
+                                        }
                                 )
                             }
 
@@ -632,112 +647,229 @@ fun LiveTvScreen(
                         val channel = uiState.selectedChannel
 
                         if (channel != null) {
-                            // 1. Channel Live Preview Video Box (Compact 16:9 Aspect Ratio)
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(if (isCompactHeight) 0.52f else 0.62f)
-                                    .aspectRatio(16f / 9f)
-                                    .align(Alignment.CenterHorizontally)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.Black)
-                                    .border(1.dp, Color(0xFF2E2E40), RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        activePlayingChannel?.let { playingCh ->
-                                            onChannelPlay(playingCh)
+                            if (isMobile) {
+                                // Mobile Layout: Channel Logo & Name on the Left, Preview Box on the Right
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = if (isCompactHeight) 4.dp else 6.dp)
+                                ) {
+                                    // Channel Logo & Name (Left side)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 6.dp)
+                                    ) {
+                                        if (!channel.iconUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = channel.iconUrl,
+                                                contentDescription = channel.name,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .size(if (isCompactHeight) 28.dp else 34.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(SurfaceDarkCard)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
                                         }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (activePlayingChannel != null) {
-                                    AndroidView(
-                                        factory = { ctx ->
-                                            PlayerView(ctx).apply {
-                                                useController = false
-                                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                                player = previewExoPlayer
-                                            }
-                                        },
-                                        modifier = Modifier.fillMaxSize()
-                                    )
+                                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                                            Text(
+                                                text = channel.name,
+                                                fontSize = if (isCompactHeight) 12.sp else 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "Canal ${channel.channelNumber ?: ""}",
+                                                fontSize = 10.sp,
+                                                color = OrangeGlow
+                                            )
+                                        }
+                                    }
 
-                                    // Overlay Prompt at Bottom of Preview
+                                    // Channel Live Preview Video Box (Right side)
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .align(Alignment.BottomCenter)
-                                            .background(
-                                                androidx.compose.ui.graphics.Brush.verticalGradient(
-                                                    colors = listOf(Color.Transparent, Color(0xDD000000))
-                                                )
+                                            .weight(if (isCompactHeight) 1.1f else 1.3f)
+                                            .aspectRatio(16f / 9f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color.Black)
+                                            .border(1.dp, Color(0xFF2E2E40), RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                activePlayingChannel?.let { playingCh ->
+                                                    onChannelPlay(playingCh)
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (activePlayingChannel != null) {
+                                            AndroidView(
+                                                factory = { ctx ->
+                                                    PlayerView(ctx).apply {
+                                                        useController = false
+                                                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                                        player = previewExoPlayer
+                                                    }
+                                                },
+                                                modifier = Modifier.fillMaxSize()
                                             )
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            text = "Pulsa OK de nuevo para pantalla completa",
-                                            color = Color.White.copy(alpha = 0.9f),
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.align(Alignment.Center)
-                                        )
-                                    }
-                                } else {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Tv,
-                                            contentDescription = null,
-                                            tint = TextMuted,
-                                            modifier = Modifier.size(28.dp)
-                                        )
-                                        Text(
-                                            text = "Pulsa OK en un canal para previsualizar",
-                                            color = TextMuted,
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
+
+                                            // Overlay Prompt at Bottom of Preview
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .align(Alignment.BottomCenter)
+                                                    .background(
+                                                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                                                            colors = listOf(Color.Transparent, Color(0xDD000000))
+                                                        )
+                                                    )
+                                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Pulsa OK para 🖥️",
+                                                    color = Color.White.copy(alpha = 0.9f),
+                                                    fontSize = 8.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.align(Alignment.Center),
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        } else {
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Tv,
+                                                    contentDescription = null,
+                                                    tint = TextMuted,
+                                                    modifier = Modifier.size(if (isCompactHeight) 18.dp else 24.dp)
+                                                )
+                                                Text(
+                                                    text = "Pulsa OK en un canal",
+                                                    color = TextMuted,
+                                                    fontSize = if (isCompactHeight) 8.5.sp else 10.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
                                     }
                                 }
-                            }
+                            } else {
+                                // Original / TV Layout: Centered Preview Box on top, Logo & Name below
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(if (isCompactHeight) 0.52f else 0.62f)
+                                        .aspectRatio(16f / 9f)
+                                        .align(Alignment.CenterHorizontally)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color.Black)
+                                        .border(1.dp, Color(0xFF2E2E40), RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            activePlayingChannel?.let { playingCh ->
+                                                onChannelPlay(playingCh)
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (activePlayingChannel != null) {
+                                        AndroidView(
+                                            factory = { ctx ->
+                                                PlayerView(ctx).apply {
+                                                    useController = false
+                                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                                    player = previewExoPlayer
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxSize()
+                                        )
 
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            // 2. Channel Header inside EPG panel
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = if (isCompactHeight) 2.dp else 6.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (!channel.iconUrl.isNullOrBlank()) {
-                                        AsyncImage(
-                                            model = channel.iconUrl,
-                                            contentDescription = channel.name,
-                                            contentScale = ContentScale.Fit,
+                                        // Overlay Prompt at Bottom of Preview
+                                        Box(
                                             modifier = Modifier
-                                                .size(if (isCompactHeight) 24.dp else 30.dp)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(SurfaceDarkCard)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
+                                                .fillMaxWidth()
+                                                .align(Alignment.BottomCenter)
+                                                .background(
+                                                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                                                        colors = listOf(Color.Transparent, Color(0xDD000000))
+                                                    )
+                                                )
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "Pulsa OK de nuevo para pantalla completa",
+                                                color = Color.White.copy(alpha = 0.9f),
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.align(Alignment.Center)
+                                            )
+                                        }
+                                    } else {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Tv,
+                                                contentDescription = null,
+                                                tint = TextMuted,
+                                                modifier = Modifier.size(28.dp)
+                                            )
+                                            Text(
+                                                text = "Pulsa OK en un canal para previsualizar",
+                                                color = TextMuted,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
                                     }
-                                    Column {
-                                        Text(
-                                            text = channel.name,
-                                            fontSize = if (isCompactHeight) 13.sp else 15.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "Canal ${channel.channelNumber ?: ""}",
-                                            fontSize = 10.sp,
-                                            color = OrangeGlow
-                                        )
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                // 2. Channel Header inside EPG panel
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = if (isCompactHeight) 2.dp else 6.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (!channel.iconUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = channel.iconUrl,
+                                                contentDescription = channel.name,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .size(if (isCompactHeight) 24.dp else 30.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(SurfaceDarkCard)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                        }
+                                        Column {
+                                            Text(
+                                                text = channel.name,
+                                                fontSize = if (isCompactHeight) 13.sp else 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "Canal ${channel.channelNumber ?: ""}",
+                                                fontSize = 10.sp,
+                                                color = OrangeGlow
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1261,186 +1393,6 @@ fun EpgProgramItem(
                     ) {
                         Icon(Icons.Rounded.Schedule, contentDescription = "Catchup", tint = Color.White, modifier = Modifier.size(10.dp))
                         Text("▶ EN DIFERIDO", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(UnstableApi::class)
-@Composable
-fun MultiviewDialog(
-    channels: List<LiveChannel>,
-    initialChannel1: LiveChannel?,
-    initialChannel2: LiveChannel?,
-    repository: DataRepository,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    var channel1 by remember { mutableStateOf(initialChannel1 ?: channels.firstOrNull()) }
-    var channel2 by remember { mutableStateOf(initialChannel2 ?: channels.getOrNull(1) ?: channels.firstOrNull()) }
-    var activeAudio by remember { mutableIntStateOf(1) }
-
-    val okHttpClient = remember { repository.getPlayerOkHttpClient() }
-    val dataSourceFactory = remember { OkHttpDataSource.Factory(okHttpClient) }
-    val mediaSourceFactory = remember { DefaultMediaSourceFactory(dataSourceFactory) }
-
-    val player1 = remember {
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(mediaSourceFactory)
-            .build().apply {
-                playWhenReady = true
-                repeatMode = Player.REPEAT_MODE_OFF
-            }
-    }
-
-    val player2 = remember {
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(mediaSourceFactory)
-            .build().apply {
-                playWhenReady = true
-                repeatMode = Player.REPEAT_MODE_OFF
-            }
-    }
-
-    LaunchedEffect(activeAudio) {
-        player1.volume = if (activeAudio == 1) 1f else 0f
-        player2.volume = if (activeAudio == 2) 1f else 0f
-    }
-
-    LaunchedEffect(channel1?.streamUrl) {
-        channel1?.streamUrl?.let { url ->
-            if (url.isNotBlank()) {
-                player1.setMediaItem(MediaItem.fromUri(url))
-                player1.prepare()
-            }
-        }
-    }
-
-    LaunchedEffect(channel2?.streamUrl) {
-        channel2?.streamUrl?.let { url ->
-            if (url.isNotBlank()) {
-                player2.setMediaItem(MediaItem.fromUri(url))
-                player2.prepare()
-            }
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            player1.release()
-            player2.release()
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = Color.Black
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Header Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(SurfaceDark)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("📺 MODO MULTIVIEW (2 CANALES)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Surface(
-                            color = OrangePrimary,
-                            shape = RoundedCornerShape(4.dp)
-                        ) {
-                            Text("Audio: Pantalla $activeAudio", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                        }
-                    }
-
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Cerrar", tint = Color.White)
-                    }
-                }
-
-                // Dual Video Split Layout
-                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    // Left Screen (Canal 1)
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight().border(2.dp, if (activeAudio == 1) OrangePrimary else Color.Transparent)) {
-                        AndroidView(
-                            factory = { ctx ->
-                                PlayerView(ctx).apply {
-                                    player = player1
-                                    useController = false
-                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Color.Black.copy(alpha = 0.6f))
-                                .padding(8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(text = "1. ${channel1?.name ?: "Canal 1"}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                FocusableCard(
-                                    onClick = { activeAudio = 1 },
-                                    shape = RoundedCornerShape(4.dp),
-                                    colors = CardDefaults.cardColors(containerColor = if (activeAudio == 1) OrangePrimary else Color(0xFF2A2A40))
-                                ) {
-                                    Box(modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)) {
-                                        Text("🔊 AUDIO 1", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Right Screen (Canal 2)
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight().border(2.dp, if (activeAudio == 2) OrangePrimary else Color.Transparent)) {
-                        AndroidView(
-                            factory = { ctx ->
-                                PlayerView(ctx).apply {
-                                    player = player2
-                                    useController = false
-                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Color.Black.copy(alpha = 0.6f))
-                                .padding(8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(text = "2. ${channel2?.name ?: "Canal 2"}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                FocusableCard(
-                                    onClick = { activeAudio = 2 },
-                                    shape = RoundedCornerShape(4.dp),
-                                    colors = CardDefaults.cardColors(containerColor = if (activeAudio == 2) OrangePrimary else Color(0xFF2A2A40))
-                                ) {
-                                    Box(modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)) {
-                                        Text("🔊 AUDIO 2", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }

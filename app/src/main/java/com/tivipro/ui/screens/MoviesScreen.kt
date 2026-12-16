@@ -3,6 +3,12 @@
 import com.tivipro.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -35,6 +41,8 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.CardDefaults
@@ -88,13 +96,15 @@ import com.tivipro.ui.viewmodel.VodViewModel
 @Composable
 fun MoviesScreen(
     viewModel: VodViewModel,
-    onMoviePlay: (VodMovie) -> Unit,
+    onMoviePlay: (VodMovie, Long) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val watchedSet by viewModel.repository.watchedItemIdsFlow.collectAsState()
     var searchQuery by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
+    var hideWatched by remember { mutableStateOf(false) }
     var filteredMovies by remember { mutableStateOf(uiState.vodMovies) }
 
     LaunchedEffect(searchQuery) {
@@ -106,18 +116,16 @@ fun MoviesScreen(
         }
     }
 
-    LaunchedEffect(uiState.vodMovies, debouncedQuery) {
+    LaunchedEffect(uiState.vodMovies, debouncedQuery, hideWatched, watchedSet) {
         val query = debouncedQuery.trim()
-        if (query.isBlank()) {
-            filteredMovies = uiState.vodMovies
-        } else {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                val result = uiState.vodMovies.filter {
-                    it.name.contains(query, ignoreCase = true)
-                }
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    filteredMovies = result
-                }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val result = uiState.vodMovies.filter { movie ->
+                val matchesQuery = query.isBlank() || movie.name.contains(query, ignoreCase = true)
+                val matchesHide = if (hideWatched) !watchedSet.contains(movie.id) else true
+                matchesQuery && matchesHide
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                filteredMovies = result
             }
         }
     }
@@ -143,7 +151,7 @@ fun MoviesScreen(
         MovieDetailDialog(
             movie = selectedMovie,
             onDismiss = { viewModel.selectMovie(null) },
-            onPlayClick = { movie -> onMoviePlay(movie) },
+            onPlayClick = { movie, pos -> onMoviePlay(movie, pos) },
             onToggleFavorite = { id -> viewModel.toggleMovieFavorite(id) }
         )
     }
@@ -269,6 +277,37 @@ fun MoviesScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+
+                        // Hide Watched Button
+                        FocusableCard(
+                            onClick = { hideWatched = !hideWatched },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (hideWatched) StatusSuccess else Color(0xFF1B1B2C)
+                            ),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (hideWatched) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = "Ocultar vistos",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (hideWatched) "VISTOS OCULTOS" else "OCULTAR VISTOS",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+
                         // Real-time Search Box for CINE
                         Box(
                             modifier = Modifier
@@ -313,7 +352,17 @@ fun MoviesScreen(
                                             fontWeight = FontWeight.Bold
                                         ),
                                         cursorBrush = SolidColor(OrangePrimary),
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { keyboardController?.show() }
+                                            .onKeyEvent { keyEvent ->
+                                                if (keyEvent.type == KeyEventType.KeyUp &&
+                                                    (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
+                                                ) {
+                                                    keyboardController?.show()
+                                                    true
+                                                } else false
+                                            }
                                     )
                                 }
 
@@ -579,7 +628,7 @@ fun MoviesScreen(
                         .height(if (isMobile) 190.dp else 250.dp)
                 ) {
                     itemsIndexed(filteredMovies, key = { _, m -> m.id }) { index, movie ->
-                        val watchStatus = remember(movie.id) { viewModel.getMovieWatchStatus(movie.id) }
+                        val watchStatus = remember(movie.id, watchedSet) { viewModel.getMovieWatchStatus(movie.id) }
                         MoviePosterCard(
                             movie = movie,
                             watchStatus = watchStatus,

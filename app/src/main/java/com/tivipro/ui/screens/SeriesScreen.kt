@@ -29,6 +29,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import com.tivipro.ui.theme.StatusSuccess
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
@@ -37,6 +46,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,13 +90,15 @@ import com.tivipro.ui.viewmodel.VodViewModel
 @Composable
 fun SeriesScreen(
     viewModel: VodViewModel,
-    onEpisodePlay: (Episode) -> Unit,
+    onEpisodePlay: (Episode, Long) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val watchedSet by viewModel.repository.watchedItemIdsFlow.collectAsState()
     var searchQuery by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
+    var hideWatched by remember { mutableStateOf(false) }
     var filteredSeriesList by remember { mutableStateOf(uiState.seriesList) }
 
     LaunchedEffect(searchQuery) {
@@ -98,18 +110,19 @@ fun SeriesScreen(
         }
     }
 
-    LaunchedEffect(uiState.seriesList, debouncedQuery) {
+    LaunchedEffect(uiState.seriesList, debouncedQuery, hideWatched, watchedSet) {
         val query = debouncedQuery.trim()
-        if (query.isBlank()) {
-            filteredSeriesList = uiState.seriesList
-        } else {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                val result = uiState.seriesList.filter {
-                    it.name.contains(query, ignoreCase = true)
-                }
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    filteredSeriesList = result
-                }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val result = uiState.seriesList.filter { series ->
+                val matchesQuery = query.isBlank() || series.name.contains(query, ignoreCase = true)
+                val matchesHide = if (hideWatched) {
+                    val status = viewModel.getSeriesWatchStatus(series.id, emptyList())
+                    status != com.tivipro.data.repository.WatchStatus.COMPLETED
+                } else true
+                matchesQuery && matchesHide
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                filteredSeriesList = result
             }
         }
     }
@@ -137,9 +150,9 @@ fun SeriesScreen(
             episodes = uiState.seriesEpisodes,
             isLoading = uiState.isLoading,
             onSeasonSelect = { num -> viewModel.selectSeason(num) },
-            onEpisodePlay = { ep ->
+            onEpisodePlay = { ep, startPos ->
                 viewModel.selectSeries(null)
-                onEpisodePlay(ep)
+                onEpisodePlay(ep, startPos)
             },
             onToggleFavorite = { id -> viewModel.toggleSeriesFavorite(id) },
             onDismiss = { viewModel.selectSeries(null) }
@@ -203,6 +216,37 @@ fun SeriesScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+
+                    // Hide Watched Button
+                    FocusableCard(
+                        onClick = { hideWatched = !hideWatched },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (hideWatched) StatusSuccess else Color(0xFF1B1B2C)
+                        ),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (hideWatched) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = "Ocultar vistos",
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = if (hideWatched) "VISTOS OCULTOS" else "OCULTAR VISTOS",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+
                     // Real-time Search Box for SERIES
                     Box(
                         modifier = Modifier
@@ -247,7 +291,17 @@ fun SeriesScreen(
                                         fontWeight = FontWeight.Bold
                                     ),
                                     cursorBrush = SolidColor(OrangePrimary),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { keyboardController?.show() }
+                                        .onKeyEvent { keyEvent ->
+                                            if (keyEvent.type == KeyEventType.KeyUp &&
+                                                (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
+                                            ) {
+                                                keyboardController?.show()
+                                                true
+                                            } else false
+                                        }
                                 )
                             }
 
@@ -383,7 +437,7 @@ fun SeriesScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     itemsIndexed(filteredSeriesList, key = { _, s -> s.id }) { index, series ->
-                        val watchStatus = remember(series.id, uiState.seriesEpisodes) { viewModel.getSeriesWatchStatus(series.id, uiState.seriesEpisodes) }
+                        val watchStatus = remember(series.id, watchedSet, uiState.seriesEpisodes) { viewModel.getSeriesWatchStatus(series.id, uiState.seriesEpisodes) }
                         SeriesCard(
                             series = series,
                             watchStatus = watchStatus,
@@ -441,7 +495,7 @@ fun SeriesCard(
                 AsyncImage(
                     model = series.posterUrl,
                     contentDescription = series.name,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     error = painterResource(id = R.drawable.logo),
                     placeholder = painterResource(id = R.drawable.logo),
                     modifier = Modifier

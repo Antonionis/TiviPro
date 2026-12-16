@@ -1,0 +1,166 @@
+package com.tivipro.ui.screens.settings
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import com.tivipro.data.trakt.TraktDeviceCodeResponse
+import com.tivipro.ui.components.QrCodeGenerator
+import com.tivipro.ui.theme.OrangeGlow
+import com.tivipro.ui.theme.OrangePrimary
+import com.tivipro.ui.theme.TextMuted
+
+@Composable
+fun TraktDeviceSyncDialog(
+    deviceCodeInfo: TraktDeviceCodeResponse?,
+    statusMessage: String?,
+    isLoggedIn: Boolean,
+    onDismiss: () -> Unit
+) {
+    LaunchedEffect(isLoggedIn) {
+        if (isLoggedIn) {
+            onDismiss()
+        }
+    }
+
+    val userCode = deviceCodeInfo?.userCode ?: ""
+    val activateUrl = if (userCode.isNotBlank()) {
+        "https://trakt.tv/activate/$userCode"
+    } else {
+        deviceCodeInfo?.verificationUrl ?: "https://trakt.tv/activate"
+    }
+    val qrCodeApiUrl = rememberQrUrl(activateUrl)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                modifier = Modifier
+                    .width(440.dp)
+                    .clip(RoundedCornerShape(20.dp)),
+                color = Color(0xFF0A122C),
+                border = BorderStroke(1.5.dp, Color(0xFFED1C24))
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "SINCRONIZAR CON TRAKT.TV",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Cerrar", tint = Color.White)
+                        }
+                    }
+
+                    // QR Code
+                    AsyncImage(
+                        model = qrCodeApiUrl,
+                        contentDescription = "QR Trakt Activate",
+                        modifier = Modifier
+                            .size(130.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White)
+                            .padding(4.dp)
+                    )
+
+                    // User Code Box
+                    val userCode = deviceCodeInfo?.userCode ?: ""
+                    if (userCode.isNotBlank()) {
+                        Surface(
+                            color = Color(0xFF2A1015),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.5.dp, Color(0xFFED1C24)),
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "CÓDIGO TRAKT: $userCode",
+                                color = Color(0xFFFF5252),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                        }
+                    } else {
+                        CircularProgressIndicator(color = Color(0xFFED1C24), modifier = Modifier.size(24.dp))
+                    }
+
+                    Text(
+                        text = "1. Escanea el código QR con la cámara de tu móvil para autorizar directamente.",
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Text(
+                        text = "2. Si prefieres entrar desde tu PC, ve a trakt.tv/activate y escribe el código de arriba.",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.Center
+                    )
+
+                    if (!statusMessage.isNullOrBlank()) {
+                        Text(
+                            text = statusMessage,
+                            color = OrangeGlow,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberQrUrl(url: String): String {
+    return androidx.compose.runtime.remember(url) {
+        QrCodeGenerator.getQrCodeUrl(url)
+    }
+}

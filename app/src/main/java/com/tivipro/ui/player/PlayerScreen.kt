@@ -203,8 +203,43 @@ fun PlayerScreen(
         val urlToPlay = fallbackUrls.getOrNull(0) ?: currentStreamUrl
         exoPlayer.stop()
         exoPlayer.setMediaItem(MediaItem.fromUri(urlToPlay))
+        if (playbackTarget.startPositionMs > 0L) {
+            exoPlayer.seekTo(playbackTarget.startPositionMs)
+        }
         exoPlayer.prepare()
         exoPlayer.play()
+
+        if (!playbackTarget.isLive && playbackTarget.mediaId != null) {
+            if (playbackTarget.isMovie) {
+                com.tivipro.data.trakt.TraktScrobbleHelper.scrobbleMovieStart(
+                    context = context,
+                    movie = com.tivipro.model.VodMovie(
+                        id = playbackTarget.mediaId,
+                        name = playbackTarget.title,
+                        streamUrl = playbackTarget.streamUrl,
+                        categoryId = playbackTarget.categoryId ?: ""
+                    ),
+                    currentPositionMs = playbackTarget.startPositionMs,
+                    durationMs = 0L
+                )
+            } else if (playbackTarget.seasonNum != null && playbackTarget.episodeNum != null) {
+                val sTitle = playbackTarget.seriesTitle?.ifBlank { null } ?: playbackTarget.title
+                com.tivipro.data.trakt.TraktScrobbleHelper.scrobbleEpisodeStart(
+                    context = context,
+                    seriesTitle = sTitle,
+                    episode = com.tivipro.model.Episode(
+                        id = playbackTarget.mediaId,
+                        episodeNum = playbackTarget.episodeNum,
+                        seasonNum = playbackTarget.seasonNum,
+                        title = playbackTarget.title,
+                        streamUrl = playbackTarget.streamUrl,
+                        containerExtension = "mp4"
+                    ),
+                    currentPositionMs = playbackTarget.startPositionMs,
+                    durationMs = 0L
+                )
+            }
+        }
     }
 
     // Attach ExoPlayer Listener & Lifecycle Management
@@ -215,6 +250,9 @@ fun PlayerScreen(
                 if (state == Player.STATE_READY) {
                     durationMs = exoPlayer.duration.coerceAtLeast(0L)
                 } else if (state == Player.STATE_ENDED) {
+                    if (!playbackTarget.isLive && playbackTarget.mediaId != null) {
+                        repository.savePlaybackPosition(playbackTarget.mediaId, durationMs, durationMs)
+                    }
                     if (onNextEpisode != null) {
                         onNextEpisode()
                     }
@@ -328,6 +366,40 @@ fun PlayerScreen(
             activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             lifecycleOwner.lifecycle.removeObserver(observer)
             exoPlayer.removeListener(listener)
+            if (!playbackTarget.isLive && playbackTarget.mediaId != null) {
+                val finalPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val finalDur = exoPlayer.duration.coerceAtLeast(0L)
+                repository.savePlaybackPosition(playbackTarget.mediaId, finalPos, finalDur)
+                if (playbackTarget.isMovie) {
+                    com.tivipro.data.trakt.TraktScrobbleHelper.scrobbleMovieStop(
+                        context = context,
+                        movie = com.tivipro.model.VodMovie(
+                            id = playbackTarget.mediaId,
+                            name = playbackTarget.title,
+                            streamUrl = playbackTarget.streamUrl,
+                            categoryId = playbackTarget.categoryId ?: ""
+                        ),
+                        currentPositionMs = finalPos,
+                        durationMs = finalDur
+                    )
+                } else if (playbackTarget.seasonNum != null && playbackTarget.episodeNum != null) {
+                    val sTitle = playbackTarget.seriesTitle?.ifBlank { null } ?: playbackTarget.title
+                    com.tivipro.data.trakt.TraktScrobbleHelper.scrobbleEpisodeStop(
+                        context = context,
+                        seriesTitle = sTitle,
+                        episode = com.tivipro.model.Episode(
+                            id = playbackTarget.mediaId,
+                            episodeNum = playbackTarget.episodeNum,
+                            seasonNum = playbackTarget.seasonNum,
+                            title = playbackTarget.title,
+                            streamUrl = playbackTarget.streamUrl,
+                            containerExtension = "mp4"
+                        ),
+                        currentPositionMs = finalPos,
+                        durationMs = finalDur
+                    )
+                }
+            }
             exoPlayer.release()
         }
     }
@@ -344,7 +416,10 @@ fun PlayerScreen(
         while (isPlaying) {
             currentPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
             durationMs = exoPlayer.duration.coerceAtLeast(0L)
-            delay(500)
+            if (!playbackTarget.isLive && playbackTarget.mediaId != null) {
+                repository.savePlaybackPosition(playbackTarget.mediaId, currentPositionMs, durationMs)
+            }
+            delay(1000)
         }
     }
 

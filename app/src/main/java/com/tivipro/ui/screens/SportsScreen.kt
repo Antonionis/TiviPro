@@ -592,6 +592,7 @@ fun TelegramSetupDialog(
     val initialUser = remember { com.tivipro.data.network.TelegramAlertManager.getTelegramUser(context) }
     var telegramUser by remember { mutableStateOf(initialUser) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
+    var lastTestedUser by remember { mutableStateOf<String?>(null) }
 
     val webTelegramUrl = remember(deviceId) { "https://tivipro.duckdns.org/tivipro/telegram.php?id=$deviceId" }
     val qrCodeUrl = remember(webTelegramUrl) { com.tivipro.ui.components.QrCodeGenerator.getQrCodeUrl(webTelegramUrl) }
@@ -601,17 +602,25 @@ fun TelegramSetupDialog(
             delay(2000)
             try {
                 val polledUser = DeviceManager.pollTelegramCredentials(context)
-                if (!polledUser.isNullOrBlank() && polledUser != initialUser) {
+                if (!polledUser.isNullOrBlank() && polledUser != lastTestedUser) {
+                    lastTestedUser = polledUser
                     telegramUser = polledUser
                     statusMsg = "✅ ¡Nuevos datos recibidos desde la web! Conectando..."
+
+                    // Guardar la configuración recibida
+                    com.tivipro.data.network.TelegramAlertManager.saveTelegramConfig(context, polledUser)
+
                     val (ok, details) = com.tivipro.data.network.TelegramAlertManager.sendTestMessageDetailed(context, polledUser)
                     if (ok) {
-                        statusMsg = "✅ ¡Vinculado con éxito desde la web a $polledUser!"
-                        delay(1200)
+                        statusMsg = "✅ ¡Vinculado con éxito a $polledUser!"
+                        delay(1500)
                         onDismiss()
                         break
                     } else {
-                        statusMsg = "❌ $details"
+                        statusMsg = "⚠️ Guardado como $polledUser. Recuerda pulsar INICIAR en @tivipro_bot"
+                        delay(3000)
+                        onDismiss()
+                        break
                     }
                 }
             } catch (_: Exception) {}

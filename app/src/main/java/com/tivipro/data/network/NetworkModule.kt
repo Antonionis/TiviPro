@@ -33,25 +33,27 @@ object Ipv4OnlyDns : Dns {
 }
 
 /**
- * Centralized network module providing standard OkHttpClient instances bypassing IPv6.
+ * Centralized network module providing standard OkHttpClient instances bypassing IPv6 or using Cloudflare DoH.
  */
 object NetworkModule {
 
-    private val _isDohEnabled = MutableStateFlow(false)
+    private val _isDohEnabled = MutableStateFlow(true)
     val isDohEnabled: StateFlow<Boolean> = _isDohEnabled.asStateFlow()
 
     fun setDohEnabled(enabled: Boolean) {
         _isDohEnabled.value = enabled
     }
 
-    fun getOkHttpClient(dohEnabled: Boolean = false): OkHttpClient {
+    fun getOkHttpClient(dohEnabled: Boolean = _isDohEnabled.value): OkHttpClient {
+        val dnsProvider = if (dohEnabled) CloudflareDns.create() else Ipv4OnlyDns
+
         val builder = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
-            .dns(Ipv4OnlyDns)
+            .dns(dnsProvider)
             .addInterceptor { chain ->
                 val request = chain.request().newBuilder()
                     .header("User-Agent", "IPTVSmartersPro")
@@ -64,16 +66,16 @@ object NetworkModule {
         return builder.build()
     }
 
-    fun getPlayerOkHttpClient(dohEnabled: Boolean = false): OkHttpClient {
-        return getOkHttpClient(false)
+    fun getPlayerOkHttpClient(dohEnabled: Boolean = _isDohEnabled.value): OkHttpClient {
+        return getOkHttpClient(dohEnabled)
     }
 
-    fun createXtreamCodesService(dohEnabled: Boolean = false): XtreamCodesService {
+    fun createXtreamCodesService(dohEnabled: Boolean = _isDohEnabled.value): XtreamCodesService {
         val moshi = Moshi.Builder()
             .add(KotlinJsonAdapterFactory())
             .build()
 
-        val okHttpClient = getOkHttpClient(false)
+        val okHttpClient = getOkHttpClient(dohEnabled)
 
         val retrofit = Retrofit.Builder()
             .baseUrl("http://localhost/")

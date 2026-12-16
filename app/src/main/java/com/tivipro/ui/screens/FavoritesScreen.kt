@@ -51,7 +51,7 @@ import com.tivipro.ui.theme.TextSecondary
 fun FavoritesScreen(
     repository: DataRepository,
     onChannelPlay: (LiveChannel) -> Unit,
-    onMoviePlay: (VodMovie) -> Unit,
+    onMoviePlay: (VodMovie, Long) -> Unit,
     onSeriesSelect: (Series) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -183,7 +183,7 @@ fun FavoritesScreen(
                         items(favMovies, key = { it.id }) { movie ->
                             MoviePosterCard(
                                 movie = movie,
-                                onClick = { onMoviePlay(movie) }
+                                onClick = { onMoviePlay(movie, 0L) }
                             )
                         }
                     }

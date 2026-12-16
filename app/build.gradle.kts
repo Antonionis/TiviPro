@@ -7,6 +7,21 @@ plugins {
     alias(libs.plugins.jetbrains.kotlin.plugin.serialization)
 }
 
+// Secretos fuera del repositorio: local.properties (ignorado por Git)
+// o variables de entorno en CI. Ver local.properties.example.
+val localProperties = Properties().apply {
+    val propsFile = rootProject.file("local.properties")
+    if (propsFile.exists()) propsFile.inputStream().use { load(it) }
+}
+
+fun secret(name: String): String {
+    val raw = System.getenv(name) ?: localProperties.getProperty(name) ?: ""
+    return raw.trim().removeSurrounding("\"").removeSurrounding("'").trim()
+}
+
+fun quoted(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 android {
     namespace = "com.tivipro"
     compileSdk {
@@ -17,29 +32,48 @@ android {
         applicationId = "com.tivipro"
         minSdk = 24
         targetSdk = 37
-        versionCode = 22
-        versionName = "2.2"
+        versionCode = 21
+        versionName = "2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        val localProperties = Properties()
-        val localPropertiesFile = rootProject.file("local.properties")
-        if (localPropertiesFile.exists()) {
-            localProperties.load(localPropertiesFile.inputStream())
-        }
-        buildConfigField("String", "BASIC_AUTH_USER", localProperties.getProperty("BASIC_AUTH_USER") ?: "\"\"")
-        buildConfigField("String", "BASIC_AUTH_PASS", localProperties.getProperty("BASIC_AUTH_PASS") ?: "\"\"")
+        val tmdbKey = secret("TMDB_API_KEY").ifBlank { "8476a7ab80ad76f0936744df0430e67c" }
+        val traktKey = secret("TRAKT_CLIENT_ID").ifBlank { "3guafYpHbLYHojih11jw9UU52bN5n3KaN7PT-2qwAo8" }
+        buildConfigField("String", "BASIC_AUTH_USER", quoted(secret("BASIC_AUTH_USER")))
+        buildConfigField("String", "BASIC_AUTH_PASS", quoted(secret("BASIC_AUTH_PASS")))
+        buildConfigField("String", "TMDB_API_KEY", quoted(tmdbKey))
+        buildConfigField("String", "MDBLIST_API_KEY", quoted(secret("MDBLIST_API_KEY")))
+        buildConfigField("String", "TRAKT_CLIENT_ID", quoted(traktKey))
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
         }
     }
 
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
     signingConfigs {
         create("release") {
-            val ksFile = rootProject.file("keystore/tivipro_release.jks")
-            if (ksFile.exists()) {
-                storeFile = ksFile
+            val storePath = secret("TIVIPRO_KEYSTORE_PATH")
+            val defaultKsFile = rootProject.file("keystore/tivipro_release.jks")
+            if (storePath.isNotBlank() && rootProject.file(storePath).exists()) {
+                storeFile = rootProject.file(storePath)
+                storePassword = secret("TIVIPRO_KEYSTORE_PASSWORD")
+                keyAlias = secret("TIVIPRO_KEY_ALIAS")
+                keyPassword = secret("TIVIPRO_KEY_PASSWORD")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = true
+            } else if (defaultKsFile.exists()) {
+                storeFile = defaultKsFile
                 storePassword = "tivipro123"
                 keyAlias = "tivipro"
                 keyPassword = "tivipro123"
@@ -53,10 +87,7 @@ android {
 
     buildTypes {
         release {
-            val ksFile = rootProject.file("keystore/tivipro_release.jks")
-            if (ksFile.exists()) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -65,16 +96,9 @@ android {
             )
         }
         debug {
-            val ksFile = rootProject.file("keystore/tivipro_release.jks")
-            if (ksFile.exists()) {
-                signingConfig = signingConfigs.getByName("release")
-            }
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
     packaging {
@@ -120,7 +144,12 @@ android {
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
-            output.outputFileName.set("tivipro.apk")
+            val filter = output.filters.firstOrNull()?.identifier
+            if (filter != null) {
+                output.outputFileName.set("tivipro-$filter.apk")
+            } else {
+                output.outputFileName.set("tivipro.apk")
+            }
         }
     }
 }
@@ -139,15 +168,14 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation("androidx.work:work-runtime-ktx:2.9.0")
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.browser)
+    implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)
-    implementation(libs.androidx.room.ktx)
-    implementation(libs.androidx.room.runtime)
     implementation(libs.coil.compose)
     implementation(libs.converter.moshi)
     implementation(libs.kotlinx.coroutines.android)
@@ -176,7 +204,6 @@ dependencies {
     androidTestImplementation(libs.androidx.runner)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
-    "ksp"(libs.androidx.room.compiler)
     "ksp"(libs.moshi.kotlin.codegen)
 }
 

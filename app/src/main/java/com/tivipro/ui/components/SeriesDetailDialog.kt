@@ -1,5 +1,8 @@
 ﻿package com.tivipro.ui.components
 
+import com.tivipro.ui.components.series.EpisodeGridCard
+import com.tivipro.ui.components.series.EpisodeRowItem
+import com.tivipro.ui.components.series.SeriesCastDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,12 +40,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.People
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.CardDefaults
@@ -106,7 +111,7 @@ fun SeriesDetailDialog(
     episodes: List<Episode>,
     isLoading: Boolean = false,
     onSeasonSelect: (Int) -> Unit,
-    onEpisodePlay: (Episode) -> Unit,
+    onEpisodePlay: (Episode, Long) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -123,12 +128,10 @@ fun SeriesDetailDialog(
     }
 
     val context = androidx.compose.ui.platform.LocalContext.current
-    var mdblistRatings by remember { mutableStateOf<com.tivipro.data.network.MdblistRatings?>(null) }
     var currentSeries by remember(series) { mutableStateOf(series) }
     LaunchedEffect(series.id) {
         val enriched = com.tivipro.data.network.TmdbHelper.enrichSeries(series)
         currentSeries = enriched
-        mdblistRatings = com.tivipro.data.network.MdblistHelper.fetchMdblistRatings(context, series.name, isMovie = false)
     }
 
     var activeSeasonNum by remember(selectedSeasonNum, seasonsList) {
@@ -169,12 +172,22 @@ fun SeriesDetailDialog(
 
 
 
+    var episodeToResumeChoice by remember { mutableStateOf<Pair<Episode, Long>?>(null) }
+    var showMarkSeriesWatchedDialog by remember { mutableStateOf(false) }
+
     val targetEp = remember(episodes, series.id) {
         if (episodes.isEmpty()) null
         else {
             val sorted = episodes.sortedWith(compareBy({ it.seasonNum }, { it.episodeNum }))
-            val unwatched = sorted.firstOrNull { !repository.isWatched(it.id) }
-            unwatched ?: sorted.firstOrNull()
+            val inProgress = sorted.firstOrNull { ep ->
+                repository.getPlaybackPosition(ep.id) > 5000L && !repository.isWatched(ep.id)
+            }
+            if (inProgress != null) {
+                inProgress
+            } else {
+                val unwatched = sorted.firstOrNull { ep -> !repository.isWatched(ep.id) }
+                unwatched ?: sorted.firstOrNull()
+            }
         }
     }
 
@@ -409,10 +422,6 @@ fun SeriesDetailDialog(
                                         )
                                     }
                                 }
-
-                                mdblistRatings?.let { ratings ->
-                                    MdblistRatingsRow(ratings = ratings)
-                                }
                             }
 
                             if (!isCompactHeight) {
@@ -437,6 +446,15 @@ fun SeriesDetailDialog(
                             ) {
                                 val firstEp = filteredEpisodes.firstOrNull()
                                 val epToPlay = targetEp ?: firstEp
+                                val epSavedPos = remember(epToPlay?.id) { epToPlay?.let { repository.getPlaybackPosition(it.id) } ?: 0L }
+                                val epIsCompleted = remember(epToPlay?.id) { epToPlay?.let { repository.isWatched(it.id) } ?: false }
+                                val isEpInProgress = epSavedPos > 5000L && !epIsCompleted
+                                val headerButtonText = if (isEpInProgress && epToPlay != null) {
+                                    "Continuar T${epToPlay.seasonNum} · E${epToPlay.episodeNum} (${com.tivipro.data.repository.formatTimeMs(epSavedPos)})"
+                                } else {
+                                    "Reproducir T${epToPlay?.seasonNum ?: activeSeasonNum} · E${epToPlay?.episodeNum ?: 1}"
+                                }
+
                                 var showCastDialog by remember { mutableStateOf(false) }
 
                                 if (showCastDialog) {
@@ -449,12 +467,17 @@ fun SeriesDetailDialog(
                                 FocusableCard(
                                     onClick = {
                                         if (epToPlay != null) {
-                                            onDismiss()
-                                            onEpisodePlay(epToPlay)
+                                            if (isEpInProgress) {
+                                                onDismiss()
+                                                onEpisodePlay(epToPlay, epSavedPos)
+                                            } else {
+                                                onDismiss()
+                                                onEpisodePlay(epToPlay, 0L)
+                                            }
                                         }
                                     },
                                     shape = RoundedCornerShape(8.dp),
-                                    colors = CardDefaults.cardColors(containerColor = StatusSuccess),
+                                    colors = CardDefaults.cardColors(containerColor = if (isEpInProgress) OrangePrimary else StatusSuccess),
                                     modifier = Modifier.focusRequester(playButtonFocusRequester)
                                 ) {
                                     Row(
@@ -467,7 +490,7 @@ fun SeriesDetailDialog(
                                     ) {
                                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(if (isCompactHeight) 14.dp else 16.dp))
                                         Text(
-                                            text = "Reproducir T${epToPlay?.seasonNum ?: activeSeasonNum} · E${epToPlay?.episodeNum ?: 1}",
+                                            text = headerButtonText,
                                             color = Color.White,
                                             fontSize = if (isCompactHeight) 10.5.sp else 12.sp,
                                             fontWeight = FontWeight.Bold
@@ -524,6 +547,34 @@ fun SeriesDetailDialog(
                                         )
                                         Text(
                                             text = "REPARTO",
+                                            color = Color.White,
+                                            fontSize = if (isCompactHeight) 10.5.sp else 11.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+
+                                FocusableCard(
+                                    onClick = { showMarkSeriesWatchedDialog = true },
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2B3C))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(
+                                            horizontal = if (isCompactHeight) 8.dp else 12.dp,
+                                            vertical = if (isCompactHeight) 4.dp else 7.dp
+                                        ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = androidx.compose.material.icons.Icons.Rounded.CheckCircle,
+                                            contentDescription = "Marcar Visto",
+                                            tint = StatusSuccess,
+                                            modifier = Modifier.size(if (isCompactHeight) 13.dp else 15.dp)
+                                        )
+                                        Text(
+                                            text = "MARCAR VISTO",
                                             color = Color.White,
                                             fontSize = if (isCompactHeight) 10.5.sp else 11.5.sp,
                                             fontWeight = FontWeight.Bold
@@ -661,6 +712,7 @@ fun SeriesDetailDialog(
                             )
                         }
                     } else if (isGridView) {
+                        val watchedSet by repository.watchedItemIdsFlow.collectAsState()
                         // EPISODES 16:9 GRID (EXACTLY LIKE IMAGE 3)
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 130.dp),
@@ -670,16 +722,26 @@ fun SeriesDetailDialog(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(filteredEpisodes, key = { it.id }) { episode ->
-                                val isEpWatched = remember(episode.id) { repository.isWatched(episode.id) }
+                                val isEpWatched = remember(episode.id, watchedSet) { repository.isEpisodeWatched(series.tmdbId, series.name, episode) }
+                                val savedPos = remember(episode.id) { repository.getPlaybackPosition(episode.id) }
                                 EpisodeGridCard(
                                     episode = episode,
                                     seriesPosterUrl = series.posterUrl,
                                     isWatched = isEpWatched,
-                                    onPlayClick = { onEpisodePlay(episode) }
+                                    savedPositionMs = savedPos,
+                                    onPlayClick = {
+                                        if (savedPos > 5000L && !isEpWatched) {
+                                            episodeToResumeChoice = Pair(episode, savedPos)
+                                        } else {
+                                            onDismiss()
+                                            onEpisodePlay(episode, 0L)
+                                        }
+                                    }
                                 )
                             }
                         }
                     } else {
+                        val watchedSet by repository.watchedItemIdsFlow.collectAsState()
                         // EPISODES LIST VIEW
                         LazyColumn(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -687,11 +749,20 @@ fun SeriesDetailDialog(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(filteredEpisodes, key = { it.id }) { episode ->
-                                val isEpWatched = remember(episode.id) { repository.isWatched(episode.id) }
+                                val isEpWatched = remember(episode.id, watchedSet) { repository.isEpisodeWatched(series.tmdbId, series.name, episode) }
+                                val savedPos = remember(episode.id) { repository.getPlaybackPosition(episode.id) }
                                 EpisodeRowItem(
                                     episode = episode,
                                     isWatched = isEpWatched,
-                                    onPlayClick = { onEpisodePlay(episode) }
+                                    savedPositionMs = savedPos,
+                                    onPlayClick = {
+                                        if (savedPos > 5000L && !isEpWatched) {
+                                            episodeToResumeChoice = Pair(episode, savedPos)
+                                        } else {
+                                            onDismiss()
+                                            onEpisodePlay(episode, 0L)
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -700,502 +771,88 @@ fun SeriesDetailDialog(
             }
         }
     }
-}
 
-/**
- * 16:9 Episode Card component matching Image 3 design
- */
-@Composable
-fun EpisodeGridCard(
-    episode: Episode,
-    seriesPosterUrl: String?,
-    isWatched: Boolean = false,
-    onPlayClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var isFocused by remember { mutableStateOf(false) }
-
-    FocusableCard(
-        onClick = onPlayClick,
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceDarkCard),
-        elevation = if (isFocused) 6.dp else 2.dp,
-        modifier = modifier
-            .fillMaxWidth()
-            .border(
-                width = if (isFocused) 2.dp else 0.dp,
-                color = if (isFocused) OrangeGlow else Color.Transparent,
-                shape = RoundedCornerShape(10.dp)
-            )
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // 16:9 Thumbnail Image Box with Episode Number Badge
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
-                    .background(Color(0xFF121422))
-            ) {
-                AsyncImage(
-                    model = episode.iconUrl?.ifBlank { seriesPosterUrl } ?: seriesPosterUrl,
-                    contentDescription = episode.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                // Dark gradient overlay on bottom of thumbnail
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color(0xAA000000))
-                            )
-                        )
-                )
-
-                // Top-Left Episode Number Badge (Matching Image 3)
-                Box(
-                    modifier = Modifier
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xCC000000))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    contentAlignment = Alignment.Center
+    if (episodeToResumeChoice != null) {
+        val (ep, pos) = episodeToResumeChoice!!
+        val formattedPos = com.tivipro.data.repository.formatTimeMs(pos)
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { episodeToResumeChoice = null },
+            title = { Text("Continuar Episodio ${ep.episodeNum}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = { Text("¿Deseas continuar viendo desde $formattedPos o empezar desde el principio?", color = TextMuted, fontSize = 13.sp) },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    onClick = {
+                        episodeToResumeChoice = null
+                        onDismiss()
+                        onEpisodePlay(ep, pos)
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = OrangePrimary)
                 ) {
-                    Text(
-                        text = "${episode.episodeNum}",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    Text("CONTINUAR ($formattedPos)", color = Color.White, fontWeight = FontWeight.Bold)
                 }
-
-                // Top-Right Watched Checkmark Badge (✓ VISTO)
-                if (isWatched) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(StatusSuccess)
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "✓ VISTO",
-                            color = Color.White,
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.Black
-                        )
+            },
+            dismissButton = {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        repository.clearPlaybackPosition(ep.id)
+                        episodeToResumeChoice = null
+                        onDismiss()
+                        onEpisodePlay(ep, 0L)
                     }
-                }
-
-                // Center Play Icon overlay
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(if (isFocused) OrangePrimary else Color(0x88000000)),
-                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "Reproducir",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Text("DESDE EL PRINCIPIO", color = Color.White)
                 }
-            }
-
-            // Episode Info Below Thumbnail
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(8.dp)
-            ) {
-                Text(
-                    text = "E${episode.episodeNum}. ${episode.title}",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                Text(
-                    text = episode.duration ?: "Episodio ${episode.episodeNum}",
-                    fontSize = 10.sp,
-                    color = TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+            },
+            containerColor = Color(0xFF0F172A)
+        )
     }
-}
 
-@Composable
-fun EpisodeRowItem(
-    episode: Episode,
-    isWatched: Boolean = false,
-    onPlayClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable { onPlayClick() },
-        color = SurfaceDarkCard
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(OrangePrimary),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "Reproducir Episodio",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+    if (showMarkSeriesWatchedDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showMarkSeriesWatchedDialog = false },
+            title = { Text("Marcar como visto en ${series.name}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("¿Qué deseas marcar como visto?", color = TextMuted, fontSize = 13.sp)
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "E${episode.episodeNum}. ${episode.title}",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
-                )
-                episode.duration?.let { dur ->
-                    Text(
-                        text = dur,
-                        fontSize = 11.sp,
-                        color = TextMuted
-                    )
-                }
-            }
-
-            if (isWatched) {
-                Surface(
-                    color = StatusSuccess,
-                    shape = RoundedCornerShape(4.dp)
-                ) {
-                    Text(
-                        text = "✓ VISTO",
-                        color = Color.White,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun SeriesCastDialog(
-    series: Series,
-    onDismiss: () -> Unit
-) {
-    var selectedActorForDialog by remember { mutableStateOf<com.tivipro.model.CastMember?>(null) }
-    val firstActorFocusRequester = remember { FocusRequester() }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.88f)
-                .clip(RoundedCornerShape(20.dp)),
-            color = SurfaceDark
-        ) {
-            BoxWithConstraints {
-                val isCompact = maxHeight < 500.dp
-                val posterWidth = if (isCompact) 140.dp else 190.dp
-                val posterHeight = if (isCompact) 210.dp else 285.dp
-                val dialogPadding = if (isCompact) 14.dp else 20.dp
-
-                Box(modifier = Modifier.fillMaxSize()) {
-                    // TMDB Style Backdrop Image Background
-                    val backdropImageUrl = series.backdropUrl?.ifBlank { null } ?: series.posterUrl
-                    if (!backdropImageUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = backdropImageUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            alignment = Alignment.TopEnd,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .alpha(0.40f)
-                        )
-                    }
-
-                    // TMDB Horizontal Gradient Overlay
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color(0xFF0A122C),
-                                        Color(0xFF0A122C).copy(alpha = 0.95f),
-                                        Color(0xFF0A122C).copy(alpha = 0.80f),
-                                        Color(0xFF0A122C).copy(alpha = 0.45f),
-                                        Color(0xFF0A122C).copy(alpha = 0.15f)
-                                    )
-                                )
-                            )
-                    )
-
-                    // TMDB Vertical Gradient Overlay
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color(0xFF0A122C).copy(alpha = 0.2f),
-                                        Color(0xFF0A122C).copy(alpha = 0.65f),
-                                        Color(0xFF0A122C)
-                                    )
-                                )
-                            )
-                    )
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(dialogPadding)
-                            .verticalScroll(rememberScrollState())
+                    // Option 1: Toda la serie
+                    FocusableCard(
+                        onClick = {
+                            episodes.forEach { ep -> repository.markWatched(ep.id) }
+                            repository.markWatched(series.id)
+                            com.tivipro.data.trakt.TraktScrobbleHelper.markSeriesWatchedInTrakt(context, series.name, episodes)
+                            showMarkSeriesWatchedDialog = false
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        colors = CardDefaults.cardColors(containerColor = StatusSuccess),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        // Top Section: Poster on Left, Details & Overview on Right (NO action buttons)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(18.dp)
-                        ) {
-                            // Poster Image on Left
-                            AsyncImage(
-                                model = series.posterUrl,
-                                contentDescription = series.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .width(posterWidth)
-                                    .height(posterHeight)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(SurfaceDarkCard)
-                            )
-
-                            // Details Column on Right
-                            Column(
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                val releaseYear = formatReleaseYear(series.releaseDate)
-                                val cleanTitle = cleanSeriesTitle(series.name, releaseYear)
-
-                                if (!series.logoUrl.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = series.logoUrl,
-                                        contentDescription = series.name,
-                                        contentScale = ContentScale.Fit,
-                                        alignment = Alignment.CenterStart,
-                                        modifier = Modifier
-                                            .height(if (isCompact) 42.dp else 60.dp)
-                                            .padding(bottom = 12.dp)
-                                    )
-                                } else {
-                                    Text(
-                                        text = cleanTitle,
-                                        fontSize = if (isCompact) 18.sp else 24.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(bottom = 10.dp)
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                // Chips: Year, Genres, Certification, Rating
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(bottom = 8.dp)
-                                ) {
-                                    if (!releaseYear.isNullOrBlank()) {
-                                        Surface(
-                                            color = Color(0xFF1F2238),
-                                            shape = RoundedCornerShape(4.dp),
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF3B3E5C))
-                                        ) {
-                                            Text(
-                                                text = releaseYear,
-                                                color = Color.White,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-
-                                    val genresStr = series.genres?.ifBlank { null }
-                                    if (!genresStr.isNullOrBlank()) {
-                                        Surface(
-                                            color = Color(0xFF1F2238),
-                                            shape = RoundedCornerShape(4.dp),
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF3B3E5C))
-                                        ) {
-                                            Text(
-                                                text = genresStr,
-                                                color = TextSecondary,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-
-                                    val certAge = com.tivipro.data.network.TmdbHelper.formatCertificationDisplay(series.certification)
-                                    Surface(
-                                        color = Color(0xFF1F2238),
-                                        shape = RoundedCornerShape(4.dp),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF3B3E5C))
-                                    ) {
-                                        Text(
-                                            text = certAge,
-                                            color = Color.White,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-
-                                    if (series.rating != null && series.rating > 0.0) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.Star, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(12.dp))
-                                            Text(
-                                                text = String.format(Locale.US, "%.1f", series.rating),
-                                                color = GoldAccent,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                // Overview / Sinopsis
-                                Text(
-                                    text = "Vista general",
-                                    color = Color.White,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-
-                                var showFullOverviewDialog by remember { mutableStateOf(false) }
-
-                                if (showFullOverviewDialog) {
-                                    FullOverviewDialog(
-                                        title = cleanTitle,
-                                        overview = series.overview,
-                                        onDismiss = { showFullOverviewDialog = false }
-                                    )
-                                }
-
-                                Text(
-                                    text = series.overview ?: "No hay descripción disponible para esta serie.",
-                                    color = TextMuted,
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
-                                    maxLines = 5,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clickable { showFullOverviewDialog = true }
-                                )
-                            }
-                        }
-
-                        // Bottom Section: Reparto Principal with Headshots
-                        if (series.cast.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(18.dp))
-                            Text(
-                                text = "Reparto principal",
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                itemsIndexed(series.cast) { index, member ->
-                                    CastMemberCard(
-                                        member = member,
-                                        onClick = { selectedActorForDialog = member },
-                                        modifier = if (index == 0) Modifier.focusRequester(firstActorFocusRequester) else Modifier
-                                    )
-                                }
-                            }
-                        } else {
-                            Spacer(modifier = Modifier.height(18.dp))
-                            Text(
-                                text = "No hay información de reparto disponible para esta serie.",
-                                color = TextMuted,
-                                fontSize = 13.sp
-                            )
-                        }
+                        Text("📺 Toda la serie (${episodes.size} episodios)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
                     }
 
-                    // Close Button Top Right
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
+                    // Option 2: Toda la Temporada actual
+                    val seasonEps = episodes.filter { it.seasonNum == activeSeasonNum }
+                    FocusableCard(
+                        onClick = {
+                            seasonEps.forEach { ep -> repository.markWatched(ep.id) }
+                            com.tivipro.data.trakt.TraktScrobbleHelper.markSeriesWatchedInTrakt(context, series.name, seasonEps)
+                            showMarkSeriesWatchedDialog = false
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        colors = CardDefaults.cardColors(containerColor = OrangePrimary),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Cerrar",
-                            tint = Color.White
-                        )
+                        Text("🎬 Toda la Temporada $activeSeasonNum (${seasonEps.size} episodios)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
                     }
                 }
-
-                // Actor Detail Dialog Popup when clicking an actor card
-                selectedActorForDialog?.let { actor ->
-                    ActorDetailDialog(
-                        castMember = actor,
-                        onDismiss = { selectedActorForDialog = null }
-                    )
+            },
+            confirmButton = {},
+            dismissButton = {
+                androidx.compose.material3.OutlinedButton(onClick = { showMarkSeriesWatchedDialog = false }) {
+                    Text("CANCELAR", color = Color.White)
                 }
-            }
-        }
+            },
+            containerColor = Color(0xFF0F172A)
+        )
     }
 }

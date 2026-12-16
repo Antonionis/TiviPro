@@ -1,5 +1,6 @@
 ﻿package com.tivipro.ui.screens
 
+import com.tivipro.ui.screens.settings.SettingsCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -377,30 +378,26 @@ fun SettingsScreen(
             }
         }
 
-
-
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Section: MDBLIST & NOTAS DE CRÍTICOS
-        var isMdblistConnected by remember { mutableStateOf(com.tivipro.data.network.MdblistHelper.isConnected(context)) }
-        var mdblistUsername by remember { mutableStateOf(com.tivipro.data.network.MdblistHelper.getUsername(context)) }
-        var isMdblistEnabled by remember { mutableStateOf(com.tivipro.data.network.MdblistHelper.isMdblistEnabled(context)) }
-        var showMdblistDialog by remember { mutableStateOf(false) }
+        // Section: SINCRONIZACIÓN CON TRAKT.TV
+        val traktViewModel: com.tivipro.data.trakt.TraktViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+        val traktUiState by traktViewModel.uiState.collectAsState()
+        var showTraktDeviceDialog by remember { mutableStateOf(false) }
 
-        if (showMdblistDialog) {
-            MdblistSyncDialog(
-                onDismiss = {
-                    showMdblistDialog = false
-                    isMdblistConnected = com.tivipro.data.network.MdblistHelper.isConnected(context)
-                    mdblistUsername = com.tivipro.data.network.MdblistHelper.getUsername(context)
-                }
+        if (showTraktDeviceDialog) {
+            com.tivipro.ui.screens.settings.TraktDeviceSyncDialog(
+                deviceCodeInfo = traktUiState.deviceCodeInfo,
+                statusMessage = traktUiState.statusMessage,
+                isLoggedIn = traktUiState.isLoggedIn,
+                onDismiss = { showTraktDeviceDialog = false }
             )
         }
 
         SettingsCard(
-            title = "SINCRONIZACIÓN MDBLIST (ROTTEN TOMATOES, IMDB, METACRITIC)",
-            icon = Icons.Rounded.Star,
-            iconTint = GoldAccent
+            title = "SINCRONIZACIÓN CON TRAKT.TV",
+            icon = Icons.Rounded.Movie,
+            iconTint = Color(0xFFED1C24)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -409,44 +406,138 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isMdblistConnected) "Conectado como @$mdblistUsername" else if (isMdblistEnabled) "Puntuaciones Multi-Fuente Activadas" else "Desactivado",
-                            color = if (isMdblistConnected || isMdblistEnabled) Color(0xFF00E676) else TextMuted,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val userText = if (traktUiState.isLoggedIn) {
+                                val u = traktUiState.userProfile
+                                if (u != null && u.name.isNullOrBlank().not()) "Conectado como ${u.name} (@${u.username})" else "Conectado como @${u?.username ?: "Usuario"}"
+                            } else "Estado: Desconectado"
+
+                            Text(
+                                text = userText,
+                                color = if (traktUiState.isLoggedIn) Color(0xFF00E676) else TextMuted,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            if (traktUiState.userProfile?.isVip == true) {
+                                Surface(
+                                    color = Color(0xFFED1C24),
+                                    shape = RoundedCornerShape(4.dp)
+                                ) {
+                                    Text(
+                                        text = "VIP",
+                                        color = Color.White,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+
                         Spacer(modifier = Modifier.height(2.dp))
+
                         Text(
-                            text = "Sincroniza tu cuenta de MDBList para obtener puntuaciones y críticas de Rotten Tomatoes (Tomatometer 🍅), IMDb (⭐), Metacritic (Ⓜ️) y MDBList (🎬).",
+                            text = "Sincroniza tus películas y series vistas en tiempo real, listas personalizadas e historial con tu cuenta de Trakt.tv.",
                             fontSize = 11.5.sp,
                             color = TextMuted
                         )
                     }
 
-                    if (isMdblistConnected) {
-                        FocusableCard(
-                            onClick = {
-                                com.tivipro.data.network.MdblistHelper.disconnect(context)
-                                isMdblistConnected = false
-                                mdblistUsername = ""
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF3A1C1C))
-                        ) {
-                            Text("DESCONECTAR", color = Color(0xFFFF5252), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                    if (traktUiState.isLoggedIn) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            var isSyncing by remember { mutableStateOf(false) }
+                            val syncScope = rememberCoroutineScope()
+
+                            FocusableCard(
+                                onClick = {
+                                    syncScope.launch {
+                                        isSyncing = true
+                                        com.tivipro.data.trakt.TraktScrobbleHelper.syncTraktHistoryToApp(
+                                            context = context,
+                                            dataRepo = viewModel.repository,
+                                            force = true
+                                        )
+                                        isSyncing = false
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2B3C))
+                            ) {
+                                Text(
+                                    text = if (isSyncing) "SINCRONIZANDO..." else "SINCRONIZAR AHORA",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+
+                            FocusableCard(
+                                onClick = { traktViewModel.logout() },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF3A1C1C))
+                            ) {
+                                Text(
+                                    text = "DESCONECTAR",
+                                    color = Color(0xFFFF5252),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
                         }
                     } else {
-                        FocusableCard(
-                            onClick = { showMdblistDialog = true },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = OrangePrimary)
-                        ) {
-                            Text("VINCULAR CON MDBLIST", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FocusableCard(
+                                onClick = { traktViewModel.loginWithMobileBrowser(context) },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFFED1C24))
+                            ) {
+                                Text(
+                                    text = "VINCULAR MÓVIL",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+
+                            FocusableCard(
+                                onClick = {
+                                    showTraktDeviceDialog = true
+                                    traktViewModel.startDeviceCodeFlow()
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = OrangePrimary)
+                            ) {
+                                Text(
+                                    text = "VINCULAR TV (CÓDIGO)",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
                         }
                     }
                 }
+
+                if (!traktUiState.errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = traktUiState.errorMessage!!,
+                        color = Color(0xFFFF5252),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
+
+
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -1189,44 +1280,7 @@ fun SettingsScreen(
     }
 }
 
-@Composable
-fun SettingsCard(
-    title: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    modifier: Modifier = Modifier,
-    iconTint: Color = OrangePrimary,
-    content: @Composable () -> Unit
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceDark)
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = iconTint,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = title,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextMuted
-                )
-            }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            content()
-        }
-    }
-}
 
 @Composable
 fun CategoryManagementDialog(
@@ -2113,205 +2167,6 @@ fun SupportQrDialog(
                                 color = Color.White
                             )
                         }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun MdblistSyncDialog(
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    var apiKeyInput by remember { mutableStateOf(com.tivipro.data.network.MdblistHelper.getApiKey(context)) }
-    var statusMessage by remember { mutableStateOf("Escanea el QR para vincular MDBList...") }
-    var isSubmitting by remember { mutableStateOf(false) }
-    var isSuccess by remember { mutableStateOf(false) }
-    var isEditingKey by remember { mutableStateOf(false) }
-    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-
-    val deviceId = remember { com.tivipro.data.network.DeviceManager.getDeviceId(context) }
-    val qrUrl = remember(deviceId) { "https://tivipro.duckdns.org/tivipro/mdblist.php?id=$deviceId" }
-    val qrCodeApiUrl = remember(qrUrl) { com.tivipro.ui.components.QrCodeGenerator.getQrCodeUrl(qrUrl) }
-
-    // Real-time automatic polling when user links on mobile web
-    LaunchedEffect(Unit) {
-        while (true) {
-            kotlinx.coroutines.delay(3000L)
-            try {
-                val pollUrl = "https://tivipro.duckdns.org/tivipro/mdblist.php?id=$deviceId&poll=1"
-                val req = okhttp3.Request.Builder().url(pollUrl).get().header("User-Agent", "TiviPro-App").build()
-                val client = com.tivipro.data.network.NetworkModule.getOkHttpClient()
-                client.newCall(req).execute().use { res ->
-                    val body = res.body?.string() ?: ""
-                    if (res.isSuccessful && body.contains("\"status\":\"success\"")) {
-                        val json = org.json.JSONObject(body)
-                        val key = json.optString("mdblist_key", "")
-                        if (key.isNotBlank()) {
-                            isSubmitting = true
-                            statusMessage = "Sincronizando clave MDBList recibida..."
-                            val (ok, msg) = com.tivipro.data.network.MdblistHelper.validateAndSyncAccount(context, key)
-                            isSubmitting = false
-                            isSuccess = ok
-                            statusMessage = msg
-                            if (ok) {
-                                kotlinx.coroutines.delay(1200)
-                                onDismiss()
-                            }
-                        }
-                    }
-                }
-            } catch (_: Exception) {}
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            Surface(
-                modifier = Modifier
-                    .width(440.dp)
-                    .clip(RoundedCornerShape(20.dp)),
-                color = Color(0xFF0A122C),
-                border = BorderStroke(1.5.dp, OrangePrimary)
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("SINCRONIZAR CON MDBLIST.COM", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Cerrar", tint = Color.White)
-                        }
-                    }
-
-                    // QR Code
-                    AsyncImage(
-                        model = qrCodeApiUrl,
-                        contentDescription = "QR MDBList Preferences",
-                        modifier = Modifier.size(130.dp).clip(RoundedCornerShape(10.dp)).background(Color.White).padding(4.dp)
-                    )
-
-                    Text(
-                        text = "1. Escanea este código QR con la cámara de tu teléfono.",
-                        color = Color.White,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-
-                    Text(
-                        text = "2. Conéctate a MDBList en tu móvil y TiviPro se sincronizará automáticamente.",
-                        color = TextMuted,
-                        fontSize = 11.sp,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-
-                    // Input Box + Submit Button
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "O escribe tu clave API de MDBList manualmente:",
-                            color = TextMuted,
-                            fontSize = 10.5.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-
-                        androidx.compose.foundation.text.BasicTextField(
-                            value = apiKeyInput,
-                            onValueChange = { apiKeyInput = it },
-                            singleLine = true,
-                            readOnly = !isEditingKey,
-                            textStyle = androidx.compose.ui.text.TextStyle(
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            ),
-                            cursorBrush = androidx.compose.ui.graphics.SolidColor(OrangePrimary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Color(0xFF1E1E38), RoundedCornerShape(8.dp))
-                                .border(1.dp, OrangePrimary, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                                .onKeyEvent { keyEvent ->
-                                    if (keyEvent.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
-                                        (keyEvent.key == androidx.compose.ui.input.key.Key.DirectionCenter ||
-                                         keyEvent.key == androidx.compose.ui.input.key.Key.Enter ||
-                                         keyEvent.nativeKeyEvent.keyCode == 66 ||
-                                         keyEvent.nativeKeyEvent.keyCode == 23)) {
-                                        isEditingKey = true
-                                        keyboardController?.show()
-                                        true
-                                    } else false
-                                }
-                                .clickable {
-                                    isEditingKey = true
-                                    keyboardController?.show()
-                                }
-                                .onFocusChanged { state ->
-                                    if (!state.isFocused) {
-                                        isEditingKey = false
-                                        keyboardController?.hide()
-                                    }
-                                }
-                        )
-
-                        Button(
-                            onClick = {
-                                if (apiKeyInput.isNotBlank()) {
-                                    isSubmitting = true
-                                    statusMessage = "Validando clave API con MDBList.com..."
-                                    coroutineScope.launch {
-                                        val (ok, msg) = com.tivipro.data.network.MdblistHelper.validateAndSyncAccount(context, apiKeyInput)
-                                        isSubmitting = false
-                                        isSuccess = ok
-                                        statusMessage = msg
-                                        if (ok) {
-                                            kotlinx.coroutines.delay(1200)
-                                            onDismiss()
-                                        }
-                                    }
-                                }
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = OrangePrimary),
-                            enabled = !isSubmitting && apiKeyInput.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (isSubmitting) {
-                                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp))
-                            } else {
-                                Text("VINCULAR CUENTA MDBLIST", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = Color.White)
-                            }
-                        }
-                    }
-
-                    if (statusMessage.isNotBlank()) {
-                        Text(
-                            text = statusMessage,
-                            color = if (isSuccess) Color(0xFF00E676) else OrangeGlow,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
                     }
                 }
             }

@@ -22,14 +22,6 @@ object TelegramAlertManager {
     private const val PREFS_NAME = "tivipro_telegram_prefs"
     const val DEFAULT_BOT_USERNAME = "@tivipro_bot"
 
-    private fun getObfuscatedBotToken(): String {
-        return try {
-            val encoded = "OTEyMjAxNDY5ODpBQUYBZ2J6NnBpNTVIeEdORG9zS1VEb082czRpOTZ6RGVTYw=="
-            String(android.util.Base64.decode(encoded, android.util.Base64.DEFAULT), Charsets.UTF_8)
-        } catch (_: Exception) {
-            ""
-        }
-    }
 
     private fun getPrefs(context: Context): SharedPreferences {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -40,8 +32,9 @@ object TelegramAlertManager {
     }
 
     fun getBotToken(context: Context): String {
-        val saved = getPrefs(context).getString("bot_token", "") ?: ""
-        return saved.ifBlank { getObfuscatedBotToken() }
+        // Sin token por defecto: el del bot no debe viajar dentro del APK.
+        // Cada usuario usa el suyo o, mejor, un endpoint propio en el servidor.
+        return getPrefs(context).getString("bot_token", "")?.trim() ?: ""
     }
 
     fun saveTelegramConfig(context: Context, user: String, customToken: String = "") {
@@ -50,10 +43,14 @@ object TelegramAlertManager {
             else if (u.startsWith("@") || u.all { it.isDigit() || it == '-' }) u
             else "@$u"
         }
-        getPrefs(context).edit()
+        val editor = getPrefs(context).edit()
             .putString("telegram_user", formattedUser)
-            .putString("bot_token", customToken.trim())
-            .apply()
+        // Solo se toca el token si viene uno nuevo; guardar el usuario
+        // no debe borrar el token ya configurado.
+        if (customToken.isNotBlank()) {
+            editor.putString("bot_token", customToken.trim())
+        }
+        editor.apply()
 
         if (formattedUser.isNotBlank()) {
             @Suppress("OPT_IN_USAGE")
@@ -68,6 +65,7 @@ object TelegramAlertManager {
     fun clearTelegramConfig(context: Context) {
         getPrefs(context).edit()
             .remove("telegram_user")
+            .remove("bot_token")
             .remove("alerted_event_ids")
             .apply()
 

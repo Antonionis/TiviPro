@@ -1,4 +1,4 @@
-﻿package com.tivipro.ui
+package com.tivipro.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -139,9 +139,8 @@ fun TiviProApp(
                     AppScreen.MOVIES -> {
                         MoviesScreen(
                             viewModel = vodViewModel,
-                            onMoviePlay = { movie ->
-                                vodViewModel.markMovieWatched(movie)
-                                mainViewModel.playMovie(movie)
+                            onMoviePlay = { movie, startPos ->
+                                mainViewModel.playMovie(movie, startPositionMs = startPos)
                             },
                             onBackClick = { mainViewModel.navigateTo(AppScreen.DASHBOARD) }
                         )
@@ -149,18 +148,20 @@ fun TiviProApp(
                     AppScreen.SERIES -> {
                         SeriesScreen(
                             viewModel = vodViewModel,
-                            onEpisodePlay = { ep ->
-                                vodViewModel.markEpisodeWatched(
-                                    seriesId = vodViewModel.uiState.value.selectedSeries?.id ?: "",
-                                    episode = ep,
-                                    seriesTitle = vodViewModel.uiState.value.selectedSeries?.name ?: ""
-                                )
+                            onEpisodePlay = { ep, startPos ->
+                                val sTitle = vodViewModel.uiState.value.selectedSeries?.name ?: "Serie"
                                 mainViewModel.playStream(
                                     title = ep.title,
                                     streamUrl = ep.streamUrl,
                                     subTitle = "S${ep.seasonNum} E${ep.episodeNum} • ${ep.duration ?: ""}",
                                     isLive = false,
-                                    logoUrl = ep.iconUrl
+                                    logoUrl = ep.iconUrl,
+                                    mediaId = ep.id,
+                                    startPositionMs = startPos,
+                                    isMovie = false,
+                                    seriesTitle = sTitle,
+                                    seasonNum = ep.seasonNum,
+                                    episodeNum = ep.episodeNum
                                 )
                             },
                             onBackClick = { mainViewModel.navigateTo(AppScreen.DASHBOARD) }
@@ -226,13 +227,18 @@ fun TiviProApp(
                     {
                         val nextEp = vodViewModel.getNextUnwatchedEpisode(currentSeries.id, currentEpisodes)
                         if (nextEp != null) {
-                            vodViewModel.markEpisodeWatched(currentSeries.id, nextEp, currentSeries.name)
                             mainViewModel.playStream(
                                 title = nextEp.title,
                                 streamUrl = nextEp.streamUrl,
                                 subTitle = "S${nextEp.seasonNum} E${nextEp.episodeNum} • ${nextEp.duration ?: ""}",
                                 isLive = false,
-                                logoUrl = nextEp.iconUrl
+                                logoUrl = nextEp.iconUrl,
+                                mediaId = nextEp.id,
+                                startPositionMs = 0L,
+                                isMovie = false,
+                                seriesTitle = currentSeries.name,
+                                seasonNum = nextEp.seasonNum,
+                                episodeNum = nextEp.episodeNum
                             )
                         }
                     }

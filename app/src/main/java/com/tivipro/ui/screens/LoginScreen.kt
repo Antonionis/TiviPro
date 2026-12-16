@@ -20,6 +20,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -402,6 +408,8 @@ fun LoginScreen(
 
                         Spacer(modifier = Modifier.height(16.dp))
 
+                        val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+
                         if (uiState.selectedTab == LoginTab.XTREAM) {
                             // Form Title
                             Text(
@@ -424,7 +432,17 @@ fun LoginScreen(
                                 },
                                 colors = customTextFieldColors(),
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { keyboardController?.show() }
+                                    .onKeyEvent { keyEvent ->
+                                        if (keyEvent.type == KeyEventType.KeyUp &&
+                                            (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
+                                        ) {
+                                            keyboardController?.show()
+                                            true
+                                        } else false
+                                    }
                             )
 
                             Spacer(modifier = Modifier.height(10.dp))
@@ -439,7 +457,17 @@ fun LoginScreen(
                                 },
                                 colors = customTextFieldColors(),
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { keyboardController?.show() }
+                                    .onKeyEvent { keyEvent ->
+                                        if (keyEvent.type == KeyEventType.KeyUp &&
+                                            (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
+                                        ) {
+                                            keyboardController?.show()
+                                            true
+                                        } else false
+                                    }
                             )
 
                             Spacer(modifier = Modifier.height(10.dp))
@@ -456,7 +484,17 @@ fun LoginScreen(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                                 colors = customTextFieldColors(),
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { keyboardController?.show() }
+                                    .onKeyEvent { keyEvent ->
+                                        if (keyEvent.type == KeyEventType.KeyUp &&
+                                            (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
+                                        ) {
+                                            keyboardController?.show()
+                                            true
+                                        } else false
+                                    }
                             )
 
                             Spacer(modifier = Modifier.height(16.dp))

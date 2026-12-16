@@ -29,7 +29,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import com.tivipro.ui.theme.StatusSuccess
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Movie
@@ -103,19 +106,18 @@ private fun formatDurationDisplay(mins: Int?): String? {
 fun MovieDetailDialog(
     movie: VodMovie,
     onDismiss: () -> Unit,
-    onPlayClick: (VodMovie) -> Unit,
+    onPlayClick: (VodMovie, Long) -> Unit,
     onToggleFavorite: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val repository = remember(context) { com.tivipro.data.repository.DataRepositoryImpl.getInstance(context) }
+    val savedPosMs = remember(movie.id) { repository.getPlaybackPosition(movie.id) }
+    var isWatchedState by remember(movie.id) { mutableStateOf(repository.isWatched(movie.id)) }
+    val isCompleted = isWatchedState
     val playButtonFocusRequester = remember { FocusRequester() }
     val firstActorFocusRequester = remember { FocusRequester() }
     var selectedActorForDialog by remember { mutableStateOf<com.tivipro.model.CastMember?>(null) }
-    var mdblistRatings by remember { mutableStateOf<com.tivipro.data.network.MdblistRatings?>(null) }
-
-    LaunchedEffect(movie.id) {
-        mdblistRatings = com.tivipro.data.network.MdblistHelper.fetchMdblistRatings(context, movie.name, isMovie = true)
-    }
 
 
 
@@ -322,11 +324,6 @@ fun MovieDetailDialog(
                                 // Star Rating Bar
                                 StarRatingBar(rating = movie.rating, starSize = 13.dp, showNumericRating = true)
 
-                                mdblistRatings?.let { ratings ->
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    MdblistRatingsRow(ratings = ratings)
-                                }
-
                                 Spacer(modifier = Modifier.height(12.dp))
 
                                 // Action Buttons Row: Reproducir + Ver Tráiler + Favorito
@@ -334,34 +331,87 @@ fun MovieDetailDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    // Play Button
-                                    Button(
-                                        onClick = {
-                                            onPlayClick(movie)
-                                            onDismiss()
-                                        },
-                                        modifier = Modifier
-                                            .height(if (isCompact) 40.dp else 46.dp)
-                                            .focusRequester(playButtonFocusRequester),
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = OrangePrimary)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center
+                                    if (savedPosMs > 5000L && !isCompleted) {
+                                        val formattedPos = com.tivipro.data.repository.formatTimeMs(savedPosMs)
+                                        // Resume Button
+                                        Button(
+                                            onClick = {
+                                                onPlayClick(movie, savedPosMs)
+                                                onDismiss()
+                                            },
+                                            modifier = Modifier
+                                                .height(if (isCompact) 40.dp else 46.dp)
+                                                .focusRequester(playButtonFocusRequester),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = OrangePrimary)
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PlayArrow,
-                                                contentDescription = "Reproducir",
-                                                tint = Color.White
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PlayArrow,
+                                                    contentDescription = "Continuar",
+                                                    tint = Color.White
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "CONTINUAR ($formattedPos)",
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White,
+                                                    fontSize = if (isCompact) 11.5.sp else 13.sp
+                                                )
+                                            }
+                                        }
+
+                                        // Restart Button
+                                        OutlinedButton(
+                                            onClick = {
+                                                repository.clearPlaybackPosition(movie.id)
+                                                onPlayClick(movie, 0L)
+                                                onDismiss()
+                                            },
+                                            modifier = Modifier.height(if (isCompact) 40.dp else 46.dp),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                                        ) {
                                             Text(
-                                                text = "REPRODUCIR",
+                                                text = "REINICIAR",
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color.White,
-                                                fontSize = if (isCompact) 12.sp else 14.sp
+                                                fontSize = if (isCompact) 11.sp else 12.5.sp
                                             )
+                                        }
+                                    } else {
+                                        // Standard Play Button
+                                        Button(
+                                            onClick = {
+                                                onPlayClick(movie, 0L)
+                                                onDismiss()
+                                            },
+                                            modifier = Modifier
+                                                .height(if (isCompact) 40.dp else 46.dp)
+                                                .focusRequester(playButtonFocusRequester),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = OrangePrimary)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PlayArrow,
+                                                    contentDescription = "Reproducir",
+                                                    tint = Color.White
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "REPRODUCIR",
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White,
+                                                    fontSize = if (isCompact) 12.sp else 14.sp
+                                                )
+                                            }
                                         }
                                     }
 
@@ -387,6 +437,44 @@ fun MovieDetailDialog(
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color.White,
                                                 fontSize = if (isCompact) 12.sp else 14.sp
+                                            )
+                                        }
+                                    }
+
+                                    // Mark as Watched Button
+                                    FocusableCard(
+                                        onClick = {
+                                            if (isWatchedState) {
+                                                repository.unmarkWatched(movie.id)
+                                                isWatchedState = false
+                                            } else {
+                                                repository.markWatched(movie.id)
+                                                isWatchedState = true
+                                                com.tivipro.data.trakt.TraktScrobbleHelper.markMovieWatchedInTrakt(context, movie)
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = CardDefaults.cardColors(containerColor = if (isWatchedState) StatusSuccess else Color(0xFF1B2B3C))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(
+                                                horizontal = if (isCompact) 10.dp else 12.dp,
+                                                vertical = if (isCompact) 8.dp else 10.dp
+                                            ),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isWatchedState) Icons.Rounded.CheckCircle else Icons.Rounded.Check,
+                                                contentDescription = "Visto",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(if (isCompact) 14.dp else 16.dp)
+                                            )
+                                            Text(
+                                                text = if (isWatchedState) "VISTO" else "MARCAR VISTO",
+                                                color = Color.White,
+                                                fontSize = if (isCompact) 11.sp else 12.sp,
+                                                fontWeight = FontWeight.Bold
                                             )
                                         }
                                     }

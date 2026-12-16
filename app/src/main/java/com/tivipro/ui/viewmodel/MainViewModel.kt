@@ -42,7 +42,13 @@ data class PlaybackTarget(
     val isLive: Boolean = false,
     val logoUrl: String? = null,
     val channelId: String? = null,
-    val categoryId: String? = null
+    val categoryId: String? = null,
+    val mediaId: String? = null,
+    val startPositionMs: Long = 0L,
+    val isMovie: Boolean = true,
+    val seriesTitle: String? = null,
+    val seasonNum: Int? = null,
+    val episodeNum: Int? = null
 )
 
 class MainViewModel(
@@ -236,14 +242,17 @@ class MainViewModel(
         )
     }
 
-    fun playMovie(movie: VodMovie) {
+    fun playMovie(movie: VodMovie, startPositionMs: Long = 0L) {
         _activePlaybackTarget.value = PlaybackTarget(
             title = movie.name,
             streamUrl = movie.streamUrl,
             subTitle = "CINE • ${movie.releaseDate ?: ""}",
             isLive = false,
             logoUrl = movie.posterUrl,
-            categoryId = movie.categoryId
+            categoryId = movie.categoryId,
+            mediaId = movie.id,
+            startPositionMs = startPositionMs,
+            isMovie = true
         )
     }
 
@@ -254,7 +263,13 @@ class MainViewModel(
         isLive: Boolean = false,
         logoUrl: String? = null,
         channelId: String? = null,
-        categoryId: String? = null
+        categoryId: String? = null,
+        mediaId: String? = null,
+        startPositionMs: Long = 0L,
+        isMovie: Boolean = true,
+        seriesTitle: String? = null,
+        seasonNum: Int? = null,
+        episodeNum: Int? = null
     ) {
         _activePlaybackTarget.value = PlaybackTarget(
             title = title,
@@ -263,7 +278,13 @@ class MainViewModel(
             isLive = isLive,
             logoUrl = logoUrl,
             channelId = channelId,
-            categoryId = categoryId
+            categoryId = categoryId,
+            mediaId = mediaId,
+            startPositionMs = startPositionMs,
+            isMovie = isMovie,
+            seriesTitle = seriesTitle,
+            seasonNum = seasonNum,
+            episodeNum = episodeNum
         )
     }
 

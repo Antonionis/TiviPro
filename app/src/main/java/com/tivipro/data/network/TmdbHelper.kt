@@ -10,8 +10,8 @@ import org.json.JSONObject
 import java.net.URLEncoder
 
 object TmdbHelper {
-
-    private const val TMDB_API_KEY = "276d9385afda1d3cd5d628553d515b9e"
+    private val TMDB_API_KEY: String
+        get() = com.tivipro.BuildConfig.TMDB_API_KEY.replace("\"", "").replace("'", "").trim()
 
     data class TmdbInfo(
         val overview: String? = null,
@@ -48,7 +48,8 @@ object TmdbHelper {
         val runtime: Int? = null,
         val releaseDate: String? = null,
         val trailerUrl: String? = null,
-        val cast: List<CastMember> = emptyList()
+        val cast: List<CastMember> = emptyList(),
+        val tmdbId: Long? = null
     )
 
     data class TmdbMovieKnownFor(
@@ -67,7 +68,8 @@ object TmdbHelper {
         val genres: String? = null,
         val releaseDate: String? = null,
         val certification: String? = null,
-        val cast: List<CastMember> = emptyList()
+        val cast: List<CastMember> = emptyList(),
+        val tmdbId: Long? = null
     )
 
     data class TmdbPersonDetail(
@@ -101,6 +103,7 @@ object TmdbHelper {
     }
 
     suspend fun fetchTmdbInfo(title: String, isMovie: Boolean): TmdbInfo? = withContext(Dispatchers.IO) {
+        if (TMDB_API_KEY.isBlank()) return@withContext null
         try {
             val cleaned = cleanTitleForTmdb(title)
             if (cleaned.isBlank()) return@withContext null
@@ -143,6 +146,7 @@ object TmdbHelper {
     }
 
     suspend fun fetchTmdbMovieDetail(rawTitle: String): TmdbMovieDetail? = withContext(Dispatchers.IO) {
+        if (TMDB_API_KEY.isBlank()) return@withContext null
         try {
             val cleanedTitle = cleanTitleForTmdb(rawTitle)
             if (cleanedTitle.isBlank()) return@withContext null
@@ -324,7 +328,8 @@ object TmdbHelper {
                     runtime = if (runtime > 0) runtime else null,
                     releaseDate = if (releaseDate.isNotBlank()) releaseDate else null,
                     trailerUrl = trailerUrl,
-                    cast = castList
+                    cast = castList,
+                    tmdbId = tmdbId.toLong()
                 )
             }
         } catch (_: Exception) {
@@ -333,6 +338,7 @@ object TmdbHelper {
     }
 
     suspend fun fetchTmdbPersonDetail(actorName: String): TmdbPersonDetail? = withContext(Dispatchers.IO) {
+        if (TMDB_API_KEY.isBlank()) return@withContext null
         try {
             val encodedName = URLEncoder.encode(actorName.trim(), "UTF-8")
             val client = NetworkModule.getOkHttpClient()
@@ -439,11 +445,13 @@ object TmdbHelper {
             durationMinutes = detail.runtime ?: movie.durationMinutes,
             releaseDate = detail.releaseDate ?: movie.releaseDate,
             trailerUrl = detail.trailerUrl ?: movie.trailerUrl,
-            cast = if (detail.cast.isNotEmpty()) detail.cast else movie.cast
+            cast = if (detail.cast.isNotEmpty()) detail.cast else movie.cast,
+            tmdbId = detail.tmdbId ?: movie.tmdbId
         )
     }
 
     suspend fun fetchTmdbSeriesDetail(rawTitle: String): TmdbSeriesDetail? = withContext(Dispatchers.IO) {
+        if (TMDB_API_KEY.isBlank()) return@withContext null
         try {
             val cleanedTitle = cleanTitleForTmdb(rawTitle)
             if (cleanedTitle.isBlank()) return@withContext null
@@ -570,7 +578,8 @@ object TmdbHelper {
                     genres = genresStr,
                     releaseDate = if (firstAirDate.isNotBlank()) firstAirDate else null,
                     certification = certStr,
-                    cast = castList
+                    cast = castList,
+                    tmdbId = tvId.toLong()
                 )
             }
         } catch (_: Exception) {
@@ -589,7 +598,8 @@ object TmdbHelper {
             releaseDate = detail.releaseDate ?: series.releaseDate,
             genres = detail.genres ?: series.genres,
             certification = detail.certification ?: series.certification,
-            cast = if (detail.cast.isNotEmpty()) detail.cast else series.cast
+            cast = if (detail.cast.isNotEmpty()) detail.cast else series.cast,
+            tmdbId = detail.tmdbId ?: series.tmdbId
         )
     }
 }

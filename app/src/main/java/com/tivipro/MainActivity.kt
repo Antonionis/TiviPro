@@ -33,8 +33,34 @@ class MainActivity : ComponentActivity() {
         // Llamar a la verificación del dispositivo al abrir la app
         verificarDispositivo()
 
+        intent?.data?.let { uri ->
+            lifecycleScope.launch {
+                com.tivipro.data.trakt.TraktAuthManager(applicationContext).handleOAuthRedirect(uri)
+            }
+        }
+
         setContent {
             TiviProApp(modifier = Modifier.fillMaxSize())
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        intent.data?.let { uri ->
+            lifecycleScope.launch {
+                com.tivipro.data.trakt.TraktAuthManager(applicationContext).handleOAuthRedirect(uri)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch {
+            com.tivipro.data.trakt.TraktScrobbleHelper.syncTraktHistoryToApp(
+                context = applicationContext,
+                dataRepo = DataRepositoryImpl.getInstance(applicationContext),
+                force = false
+            )
         }
     }
 

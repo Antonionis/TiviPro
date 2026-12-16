@@ -360,9 +360,27 @@ fun PlayerControls(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Track info pill
+                        val activeQualityLabel = qualityOptions.firstOrNull { it.isSelected }?.label
+                            ?: qualityOptions.firstOrNull()?.label
+                            ?: "HD"
+
+                        val activeAudioLabel = audioTracks.firstOrNull { it.isSelected }?.let { track ->
+                            track.language?.uppercase()?.ifBlank { null } ?: "AAC"
+                        } ?: "AAC"
+
+                        val pillText = if (isLive) {
+                            if (activeQualityLabel.contains("P", ignoreCase = true) || activeQualityLabel.contains("K", ignoreCase = true)) {
+                                "EN VIVO • $activeQualityLabel"
+                            } else {
+                                "HLS • EN VIVO"
+                            }
+                        } else {
+                            "$activeQualityLabel • $activeAudioLabel"
+                        }
+
+                        // Dynamic track info pill (displaying real video quality & audio format)
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
@@ -370,32 +388,20 @@ fun PlayerControls(
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = if (isLive) "HLS / En Vivo" else "1080p • AAC",
-                                fontSize = 10.sp,
+                                text = pillText,
+                                fontSize = 10.5.sp,
                                 color = OrangeGlow,
                                 fontWeight = FontWeight.Bold
                             )
                         }
 
-                        // Clock and Quality below
-                        val activeQualityLabel = qualityOptions.firstOrNull { it.isSelected }?.label
-                            ?: qualityOptions.firstOrNull()?.label
-                            ?: "1080P"
-
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = currentTimeString,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "Calidad: $activeQualityLabel",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextMuted
-                            )
-                        }
+                        // Clock
+                        Text(
+                            text = currentTimeString,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
                     }
                 }
 
