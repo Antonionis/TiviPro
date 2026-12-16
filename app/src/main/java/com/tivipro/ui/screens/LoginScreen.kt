@@ -663,13 +663,15 @@ fun AccountDetailRow(label: String, value: String) {
 
 @Composable
 fun customTextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = OrangePrimary,
+    focusedBorderColor = com.tivipro.ui.components.FocusBlue,
     unfocusedBorderColor = Color(0xFF33334A),
-    focusedLabelColor = OrangePrimary,
+    focusedLabelColor = com.tivipro.ui.components.FocusBlue,
     unfocusedLabelColor = TextMuted,
     focusedTextColor = Color.White,
     unfocusedTextColor = Color.White,
-    cursorColor = OrangePrimary,
+    cursorColor = com.tivipro.ui.components.FocusBlue,
+    focusedLeadingIconColor = com.tivipro.ui.components.FocusBlue,
+    unfocusedLeadingIconColor = OrangePrimary,
     focusedContainerColor = SurfaceDarkCard,
     unfocusedContainerColor = SurfaceDarkCard
 )

@@ -31,6 +31,13 @@ import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import com.tivipro.ui.components.FocusBlue
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -150,6 +157,8 @@ fun ChannelDrawer(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
+                val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+
                 // Search Box
                 OutlinedTextField(
                     value = searchQuery,
@@ -165,12 +174,23 @@ fun ChannelDrawer(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
+                        .height(48.dp)
+                        .clickable { keyboardController?.show() }
+                        .onKeyEvent { keyEvent ->
+                            if (keyEvent.type == KeyEventType.KeyUp &&
+                                (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
+                            ) {
+                                keyboardController?.show()
+                                true
+                            } else false
+                        },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = SurfaceDarkCard,
                         unfocusedContainerColor = SurfaceDarkCard,
-                        focusedBorderColor = OrangePrimary,
+                        focusedBorderColor = FocusBlue,
                         unfocusedBorderColor = Color(0xFF2E2E40),
+                        focusedLeadingIconColor = FocusBlue,
+                        cursorColor = FocusBlue,
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White
                     ),

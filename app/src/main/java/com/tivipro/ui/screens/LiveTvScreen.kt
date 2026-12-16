@@ -103,6 +103,7 @@ import com.tivipro.model.LiveChannel
 import com.tivipro.ui.components.FocusableCard
 import com.tivipro.ui.components.TiviProLogo
 import com.tivipro.ui.theme.DarkBackground
+import com.tivipro.ui.components.FocusBlue
 import com.tivipro.ui.theme.OrangeGlow
 import com.tivipro.ui.theme.OrangePrimary
 import com.tivipro.ui.theme.StatusSuccess
@@ -291,13 +292,19 @@ fun LiveTvScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    var isSearchFocused by remember { mutableStateOf(false) }
+
                     // Search Bar for Live Channels (Custom BasicTextField to prevent vertical text clipping)
                     Box(
                         modifier = Modifier
                             .width(if (isCompactWidth) 110.dp else 150.dp)
                             .height(32.dp)
                             .background(Color(0xFF1B1B2C), RoundedCornerShape(16.dp))
-                            .border(1.dp, Color(0xFF33334A), RoundedCornerShape(16.dp))
+                            .border(
+                                width = if (isSearchFocused) 2.5.dp else 1.dp,
+                                color = if (isSearchFocused) FocusBlue else Color(0xFF33334A),
+                                shape = RoundedCornerShape(16.dp)
+                            )
                             .padding(horizontal = 8.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
@@ -309,7 +316,7 @@ fun LiveTvScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = "Buscar canal",
-                                tint = OrangePrimary,
+                                tint = if (isSearchFocused) FocusBlue else OrangePrimary,
                                 modifier = Modifier.size(15.dp)
                             )
 
@@ -337,10 +344,14 @@ fun LiveTvScreen(
                                         fontWeight = FontWeight.Bold,
                                         lineHeight = 15.sp
                                     ),
-                                    cursorBrush = SolidColor(OrangePrimary),
+                                    cursorBrush = SolidColor(FocusBlue),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { keyboardController?.show() }
+                                        .onFocusChanged { isSearchFocused = it.isFocused }
+                                        .clickable {
+                                            isSearchFocused = true
+                                            keyboardController?.show()
+                                        }
                                         .onKeyEvent { keyEvent ->
                                             if (keyEvent.type == KeyEventType.KeyUp &&
                                                 (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
