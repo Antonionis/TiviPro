@@ -319,9 +319,7 @@ fun SeriesScreen(
                                             keyboardController?.show()
                                         }
                                         .onKeyEvent { keyEvent ->
-                                            if (keyEvent.type == KeyEventType.KeyUp &&
-                                                (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
-                                            ) {
+                                            if (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) {
                                                 keyboardController?.show()
                                                 true
                                             } else false

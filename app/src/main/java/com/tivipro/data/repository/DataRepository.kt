@@ -179,22 +179,67 @@ class DataRepositoryImpl private constructor(
         try { com.tivipro.TiviProApplication.instance } catch (_: Exception) { null }
     }
 
+    private val durablePrefs: SharedPreferences? by lazy {
+        appContext?.getSharedPreferences("tivipro_session", Context.MODE_PRIVATE)
+    }
+
     private val prefs: SharedPreferences? by lazy {
         appContext?.let { ctx ->
+            createOrRecoverPrefs(ctx)
+        }
+    }
+
+    private fun createOrRecoverPrefs(ctx: Context): SharedPreferences {
+        val durable = ctx.getSharedPreferences("tivipro_session", Context.MODE_PRIVATE)
+        return try {
+            val masterKey = androidx.security.crypto.MasterKey.Builder(ctx)
+                .setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            val enc = androidx.security.crypto.EncryptedSharedPreferences.create(
+                ctx,
+                "tivipro_secure_session",
+                masterKey,
+                androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+            migrateBackupIfEmpty(durable, enc)
+            enc
+        } catch (_: Exception) {
             try {
-                val masterKey = androidx.security.crypto.MasterKey.Builder(ctx)
-                    .setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM)
-                    .build()
-                androidx.security.crypto.EncryptedSharedPreferences.create(
-                    ctx,
-                    "tivipro_secure_session",
-                    masterKey,
-                    androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-                )
-            } catch (_: Exception) {
-                ctx.getSharedPreferences("tivipro_session", Context.MODE_PRIVATE)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                    ctx.deleteSharedPreferences("tivipro_secure_session")
+                }
+            } catch (_: Exception) {}
+            durable
+        }
+    }
+
+    private fun migrateBackupIfEmpty(source: SharedPreferences, target: SharedPreferences) {
+        val srcUser = source.getString("username", "") ?: ""
+        val tgtUser = target.getString("username", "") ?: ""
+        if (srcUser.isNotBlank() && tgtUser.isBlank()) {
+            val editor = target.edit()
+            source.all.forEach { (key, value) ->
+                when (value) {
+                    is String -> editor.putString(key, value)
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Float -> editor.putFloat(key, value)
+                    is Set<*> -> @Suppress("UNCHECKED_CAST") editor.putStringSet(key, value as Set<String>)
+                }
             }
+            editor.apply()
+        }
+    }
+
+    private fun saveDurableBackup(action: (SharedPreferences.Editor) -> Unit) {
+        durablePrefs?.let { p ->
+            try {
+                val editor = p.edit()
+                action(editor)
+                editor.apply()
+            } catch (_: Exception) {}
         }
     }
 
@@ -353,6 +398,13 @@ class DataRepositoryImpl private constructor(
             putString("data_source_mode", "XTREAM")
             apply()
         }
+        saveDurableBackup { ed ->
+            ed.putBoolean("is_logged_in", true)
+                .putString("server_url", serverUrl)
+                .putString("username", username)
+                .putString("password", pass)
+                .putString("data_source_mode", "XTREAM")
+        }
     }
 
     override fun clearSession() {
@@ -376,6 +428,13 @@ class DataRepositoryImpl private constructor(
             putString("m3u_url", "")
             putString("data_source_mode", "MOCK")
             apply()
+        }
+        saveDurableBackup { ed ->
+            ed.putBoolean("is_logged_in", false)
+                .putString("username", "")
+                .putString("password", "")
+                .putString("m3u_url", "")
+                .putString("data_source_mode", "MOCK")
         }
     }
 

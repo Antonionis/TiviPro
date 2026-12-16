@@ -46,6 +46,10 @@ class TraktAuthManager(private val context: Context) {
         }
     }
 
+    private val durableFallbackPrefs: SharedPreferences by lazy {
+        context.getSharedPreferences("tivipro_trakt_prefs_fallback", Context.MODE_PRIVATE)
+    }
+
     fun saveTokenResponse(tokenResponse: TraktTokenResponse) {
         val nowSeconds = System.currentTimeMillis() / 1000L
         val expiresAt = nowSeconds + tokenResponse.expiresIn
@@ -56,11 +60,28 @@ class TraktAuthManager(private val context: Context) {
             .putLong(KEY_CREATED_AT, tokenResponse.createdAt)
             .remove(KEY_PENDING_VERIFIER)
             .apply()
+
+        try {
+            durableFallbackPrefs.edit()
+                .putString(KEY_ACCESS_TOKEN, tokenResponse.accessToken)
+                .putString(KEY_REFRESH_TOKEN, tokenResponse.refreshToken)
+                .putLong(KEY_EXPIRES_AT, expiresAt)
+                .putLong(KEY_CREATED_AT, tokenResponse.createdAt)
+                .apply()
+        } catch (_: Exception) {}
     }
 
-    fun getAccessToken(): String? = prefs.getString(KEY_ACCESS_TOKEN, null)
+    fun getAccessToken(): String? {
+        val token = prefs.getString(KEY_ACCESS_TOKEN, null)
+        if (!token.isNullOrBlank()) return token
+        return durableFallbackPrefs.getString(KEY_ACCESS_TOKEN, null)
+    }
 
-    fun getRefreshToken(): String? = prefs.getString(KEY_REFRESH_TOKEN, null)
+    fun getRefreshToken(): String? {
+        val token = prefs.getString(KEY_REFRESH_TOKEN, null)
+        if (!token.isNullOrBlank()) return token
+        return durableFallbackPrefs.getString(KEY_REFRESH_TOKEN, null)
+    }
 
     fun isLoggedIn(): Boolean {
         val token = getAccessToken()
@@ -68,10 +89,11 @@ class TraktAuthManager(private val context: Context) {
     }
 
     fun isTokenExpired(): Boolean {
-        val expiresAt = prefs.getLong(KEY_EXPIRES_AT, 0L)
+        val expiresAt = prefs.getLong(KEY_EXPIRES_AT, 0L).let {
+            if (it > 0L) it else durableFallbackPrefs.getLong(KEY_EXPIRES_AT, 0L)
+        }
         if (expiresAt <= 0L) return true
         val currentSeconds = System.currentTimeMillis() / 1000L
-        // Considerar expirado si quedan menos de 60 segundos
         return currentSeconds >= (expiresAt - 60L)
     }
 
@@ -83,6 +105,15 @@ class TraktAuthManager(private val context: Context) {
             .remove(KEY_CREATED_AT)
             .remove(KEY_PENDING_VERIFIER)
             .apply()
+
+        try {
+            durableFallbackPrefs.edit()
+                .remove(KEY_ACCESS_TOKEN)
+                .remove(KEY_REFRESH_TOKEN)
+                .remove(KEY_EXPIRES_AT)
+                .remove(KEY_CREATED_AT)
+                .apply()
+        } catch (_: Exception) {}
     }
 
     // ==========================================
