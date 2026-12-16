@@ -123,7 +123,8 @@ fun MoviesScreen(
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val result = uiState.vodMovies.filter { movie ->
                 val matchesQuery = query.isBlank() || movie.name.contains(query, ignoreCase = true)
-                val matchesHide = if (hideWatched) !watchedSet.contains(movie.id) else true
+                val isWatched = viewModel.isMovieWatched(movie)
+                val matchesHide = if (hideWatched) !isWatched else true
                 matchesQuery && matchesHide
             }
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {

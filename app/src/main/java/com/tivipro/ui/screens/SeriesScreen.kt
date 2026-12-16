@@ -118,8 +118,9 @@ fun SeriesScreen(
             val result = uiState.seriesList.filter { series ->
                 val matchesQuery = query.isBlank() || series.name.contains(query, ignoreCase = true)
                 val matchesHide = if (hideWatched) {
-                    val status = viewModel.getSeriesWatchStatus(series.id, emptyList())
-                    status != com.tivipro.data.repository.WatchStatus.COMPLETED
+                    val status = viewModel.getSeriesWatchStatus(series, emptyList())
+                    val isCompletedLocally = viewModel.isSeriesWatched(series.id)
+                    status != com.tivipro.data.repository.WatchStatus.COMPLETED && !isCompletedLocally
                 } else true
                 matchesQuery && matchesHide
             }
