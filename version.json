@@ -1,6 +1,6 @@
 {
-  "versionCode": 20,
-  "versionName": "2.0",
+  "versionCode": 21,
+  "versionName": "2.1",
   "download_url": "https://github.com/Antonionis/TiviPro/releases/download/v2.1/tivipro.apk",
-  "changelog": "🚀 TiviPro v2.1 - Novedades y Mejoras Principales\n\n🔑 Teclado Virtual en TV (Solo bajo demanda):\n• En todos los campos de texto, el teclado emergente solo se abre al pulsar OK/Centro o hacer clic en la casilla, evitando aperturas molestas al desplazar el mando."
+  "changelog": "🚀 TiviPro v2.1 - Novedades y Mejoras Principales\n\n🎬 Sincronización con Trakt.tv:\n• Vinculación fácil escaneando el código QR con el móvil o introduciendo el código en la TV.\n• Sincronización de películas, series e historial de vistos entre Trakt.tv y la aplicación.\n• Scrobbling y actualización del historial al reproducir o marcar elementos como vistos.\n• Botón \"Sincronizar ahora\" en Ajustes para actualizar la lista bajo demanda.\n\n👁️ Gestión de Contenido Visto:\n• Insignias informativas de estado en las portadas de series y películas.\n• Botón para ocultar elementos ya vistos en las pantallas de Cine y Series.\n• Opción para marcar/desmarcar vistos por serie completa, temporada o episodio.\n\n🔑 Teclado Virtual en TV:\n• Apertura del teclado bajo demanda únicamente al pulsar OK/Centro o hacer clic en la casilla."
 }
