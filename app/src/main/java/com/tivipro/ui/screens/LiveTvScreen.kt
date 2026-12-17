@@ -341,22 +341,16 @@ fun LiveTvScreen(
                                     textStyle = TextStyle(
                                         color = Color.White,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        lineHeight = 15.sp
+                                        fontWeight = FontWeight.Bold
                                     ),
                                     cursorBrush = SolidColor(FocusBlue),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .onFocusChanged { isSearchFocused = it.isFocused }
-                                        .clickable {
-                                            isSearchFocused = true
-                                            keyboardController?.show()
-                                        }
-                                        .onKeyEvent { keyEvent ->
-                                            if (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) {
+                                        .onFocusChanged { state ->
+                                            isSearchFocused = state.isFocused
+                                            if (state.isFocused) {
                                                 keyboardController?.show()
-                                                true
-                                            } else false
+                                            }
                                         }
                                 )
                             }
