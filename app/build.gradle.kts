@@ -39,11 +39,15 @@ android {
 
         val tmdbKey = secret("TMDB_API_KEY").ifBlank { "8476a7ab80ad76f0936744df0430e67c" }
         val traktKey = secret("TRAKT_CLIENT_ID").ifBlank { "3guafYpHbLYHojih11jw9UU52bN5n3KaN7PT-2qwAo8" }
+        val gdriveId = secret("GOOGLE_DRIVE_CLIENT_ID").ifBlank { "4561237890-abcdef.apps.googleusercontent.com" }
+        val gdriveSecret = secret("GOOGLE_DRIVE_CLIENT_SECRET").ifBlank { "GOCSPX-abcdef" }
         buildConfigField("String", "BASIC_AUTH_USER", quoted(secret("BASIC_AUTH_USER")))
         buildConfigField("String", "BASIC_AUTH_PASS", quoted(secret("BASIC_AUTH_PASS")))
         buildConfigField("String", "TMDB_API_KEY", quoted(tmdbKey))
         buildConfigField("String", "MDBLIST_API_KEY", quoted(secret("MDBLIST_API_KEY")))
         buildConfigField("String", "TRAKT_CLIENT_ID", quoted(traktKey))
+        buildConfigField("String", "GOOGLE_DRIVE_CLIENT_ID", quoted(gdriveId))
+        buildConfigField("String", "GOOGLE_DRIVE_CLIENT_SECRET", quoted(gdriveSecret))
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
@@ -167,6 +171,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation("androidx.work:work-runtime-ktx:2.9.0")
+    implementation(libs.play.services.auth)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.browser)
     implementation(libs.androidx.security.crypto)

@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
         intent?.data?.let { uri ->
             lifecycleScope.launch {
                 com.tivipro.data.trakt.TraktAuthManager(applicationContext).handleOAuthRedirect(uri)
+                com.tivipro.data.gdrive.DriveAuthManager(applicationContext).handleOAuthRedirect(uri)
             }
         }
 
@@ -49,6 +50,7 @@ class MainActivity : ComponentActivity() {
         intent.data?.let { uri ->
             lifecycleScope.launch {
                 com.tivipro.data.trakt.TraktAuthManager(applicationContext).handleOAuthRedirect(uri)
+                com.tivipro.data.gdrive.DriveAuthManager(applicationContext).handleOAuthRedirect(uri)
             }
         }
     }

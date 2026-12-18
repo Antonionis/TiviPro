@@ -45,6 +45,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material.icons.rounded.Close
@@ -52,6 +54,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ListAlt
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Movie
@@ -843,6 +846,153 @@ fun SettingsScreen(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        val isDriveSupported = remember(context) { com.tivipro.data.gdrive.DriveUtils.isGoogleDriveSupported(context) }
+        val driveViewModel: com.tivipro.data.gdrive.DriveViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+        val driveUiState by driveViewModel.uiState.collectAsState()
+        var showDriveDialog by remember { mutableStateOf(false) }
+        var showRestoreConfirmDialog by remember { mutableStateOf(false) }
+
+        if (showDriveDialog) {
+            com.tivipro.ui.screens.settings.DriveDeviceSyncDialog(
+                deviceCodeInfo = driveUiState.deviceCodeInfo,
+                statusMessage = driveUiState.statusMessage,
+                isLoggedIn = driveUiState.isLoggedIn,
+                onDismiss = { showDriveDialog = false }
+            )
+        }
+
+        if (showRestoreConfirmDialog) {
+            AlertDialog(
+                onDismissRequest = { showRestoreConfirmDialog = false },
+                title = { Text("Restaurar desde Google Drive", color = Color.White, fontWeight = FontWeight.Bold) },
+                text = { Text("¿Deseas restaurar la copia de seguridad de Google Drive? Esto sobrescribirá tus favoritos y categorías actuales.", color = TextMuted) },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showRestoreConfirmDialog = false
+                            driveViewModel.downloadBackup()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4285F4))
+                    ) {
+                        Text("Restaurar", color = Color.White)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRestoreConfirmDialog = false }) {
+                        Text("Cancelar", color = TextMuted)
+                    }
+                },
+                containerColor = Color(0xFF1B1B2C)
+            )
+        }
+
+        SettingsCard(
+            title = "COPIA DE SEGURIDAD EN GOOGLE DRIVE (NUBE)",
+            icon = Icons.Rounded.Cloud,
+            iconTint = if (isDriveSupported) Color(0xFF4285F4) else Color.Gray
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!isDriveSupported) {
+                    Text(
+                        text = "Google Drive no está disponible en este dispositivo (Android TV / Fire TV). Utiliza la copia de seguridad local en Descargas.",
+                        fontSize = 12.sp,
+                        color = OrangeGlow
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (driveUiState.isLoggedIn) "Conectado a Google Drive" else "Desconectado de Google Drive",
+                                color = if (driveUiState.isLoggedIn) Color(0xFF4285F4) else TextMuted,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = if (!driveUiState.lastModifiedTime.isNullOrBlank()) "Última copia en Drive: ${driveUiState.lastModifiedTime}" else "Sin copia en Drive todavía.",
+                                fontSize = 11.sp,
+                                color = TextMuted
+                            )
+                        }
+
+                        if (driveUiState.isLoggedIn) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FocusableCard(
+                                    onClick = { driveViewModel.uploadBackup() },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2B3C))
+                                ) {
+                                    Text("SUBIR", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                }
+                                FocusableCard(
+                                    onClick = { showRestoreConfirmDialog = true },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2B3C))
+                                ) {
+                                    Text("BAJAR", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                }
+                                FocusableCard(
+                                    onClick = { driveViewModel.logout() },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF3A1C1C))
+                                ) {
+                                    Text("DESCONECTAR", color = Color(0xFFFF5252), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                }
+                            }
+                        } else {
+                            FocusableCard(
+                                onClick = {
+                                    if (!isPremium) {
+                                        return@FocusableCard
+                                    }
+                                    showDriveDialog = true
+                                    driveViewModel.startDeviceCodeFlow()
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF4285F4))
+                            ) {
+                                Text("VINCULAR GOOGLE", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                            }
+                        }
+                    }
+
+                    if (driveUiState.isLoggedIn) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Copia automática en Drive (cada 24h)",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Switch(
+                                checked = driveUiState.isAutoBackupEnabled,
+                                onCheckedChange = { driveViewModel.setAutoBackup(it, context) },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF4285F4))
+                            )
+                        }
+                    }
+
+                    if (!driveUiState.errorMessage.isNullOrBlank()) {
+                        Text(text = driveUiState.errorMessage!!, color = Color(0xFFFF5252), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (!driveUiState.successMessage.isNullOrBlank()) {
+                        Text(text = driveUiState.successMessage!!, color = Color(0xFF00E676), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
