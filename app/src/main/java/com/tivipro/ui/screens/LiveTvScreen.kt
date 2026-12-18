@@ -1206,12 +1206,7 @@ fun ChannelListItem(
                         up = selectedCategoryFocusRequester
                     }
                 }
-                .then(if (isSelected && selectedChannelFocusRequester != null) Modifier.focusRequester(selectedChannelFocusRequester) else Modifier)
-                .onFocusChanged { state ->
-                    if (state.isFocused) {
-                        onSelect()
-                    }
-                },
+                .then(if (isSelected && selectedChannelFocusRequester != null) Modifier.focusRequester(selectedChannelFocusRequester) else Modifier),
             shape = RoundedCornerShape(8.dp),
             colors = CardDefaults.cardColors(
                 containerColor = if (isSelected) Color(0xFF2B2B40) else SurfaceDarkCard
