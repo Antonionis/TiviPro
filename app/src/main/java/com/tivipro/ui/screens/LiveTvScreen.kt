@@ -568,14 +568,16 @@ fun LiveTvScreen(
                                     isSelected = isSelected,
                                     onSelect = { viewModel.selectChannel(channel) },
                                     onPlay = {
-                                        try {
-                                            previewExoPlayer.stop()
-                                            previewExoPlayer.clearMediaItems()
-                                            previewExoPlayer.volume = 0f
-                                        } catch (_: Exception) {}
-
-                                        activePlayingChannel = channel
-                                        onChannelPlay(channel)
+                                        if (activePlayingChannel?.id == channel.id) {
+                                            try {
+                                                previewExoPlayer.stop()
+                                                previewExoPlayer.clearMediaItems()
+                                                previewExoPlayer.volume = 0f
+                                            } catch (_: Exception) {}
+                                            onChannelPlay(channel)
+                                        } else {
+                                            activePlayingChannel = channel
+                                        }
                                     },
                                     onToggleFavorite = { viewModel.toggleFavorite(channel.id) },
                                     itemHeight = computedChannelRowHeight,
