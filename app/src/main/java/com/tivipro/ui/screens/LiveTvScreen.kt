@@ -159,7 +159,13 @@ fun LiveTvScreen(
         }
     }
 
-    var activePlayingChannel by remember { mutableStateOf<LiveChannel?>(null) }
+    var activePlayingChannel by remember { mutableStateOf<LiveChannel?>(uiState.selectedChannel) }
+
+    LaunchedEffect(uiState.selectedChannel) {
+        if (uiState.selectedChannel != null && activePlayingChannel?.id != uiState.selectedChannel?.id) {
+            activePlayingChannel = uiState.selectedChannel
+        }
+    }
 
     LaunchedEffect(activePlayingChannel?.streamUrl) {
         val streamUrl = activePlayingChannel?.streamUrl
