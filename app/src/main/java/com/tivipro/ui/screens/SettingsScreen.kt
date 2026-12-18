@@ -771,16 +771,43 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Section 6: Backup Local
+        // Section 6: Backup Local / Google Drive
         var backupMessage by remember { mutableStateOf<String?>(null) }
 
+        val createDocumentLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+            contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+        ) { uri ->
+            if (uri != null) {
+                viewModel.repository.exportLocalBackup()
+                val success = viewModel.exportBackupToUri(context, uri)
+                backupMessage = if (success) {
+                    "Copia de seguridad guardada con éxito en Google Drive / Archivos (tivipro_backup.json)"
+                } else {
+                    "Error al guardar copia de seguridad"
+                }
+            }
+        }
+
+        val openDocumentLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+            contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri != null) {
+                val success = viewModel.importBackupFromUri(context, uri)
+                backupMessage = if (success) {
+                    "Ajustes y favoritos restaurados con éxito"
+                } else {
+                    "Error al restaurar el archivo de copia"
+                }
+            }
+        }
+
         SettingsCard(
-            title = "COPIA DE SEGURIDAD Y RESTAURACIÓN LOCAL",
+            title = "COPIA DE SEGURIDAD Y GOOGLE DRIVE",
             icon = Icons.Rounded.Save
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Guarda tu selección de favoritos y el orden de canales para restaurarlo fácilmente cuando quieras",
+                    text = "Guarda tus ajustes y favoritos directamente en Google Drive o almacenamiento local.",
                     fontSize = 12.sp,
                     color = TextMuted
                 )
@@ -794,12 +821,7 @@ fun SettingsScreen(
                                 backupMessage = "Función disponible solo en la versión Premium"
                                 return@FocusableCard
                             }
-                            val success = viewModel.repository.exportLocalBackup()
-                            backupMessage = if (success) {
-                                "Copia de seguridad guardada con éxito en Descargas (tivipro_backup.json)"
-                            } else {
-                                "Error al guardar copia local de ajustes"
-                            }
+                            createDocumentLauncher.launch("tivipro_backup.json")
                         },
                         modifier = Modifier.weight(1f).height(42.dp),
                         shape = RoundedCornerShape(8.dp),
@@ -807,7 +829,7 @@ fun SettingsScreen(
                         colors = CardDefaults.cardColors(containerColor = Color(0xFF2A2A40))
                     ) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("EXPORTAR AJUSTES", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = Color.White)
+                            Text("EXPORTAR A GOOGLE DRIVE", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = Color.White)
                         }
                     }
 
@@ -817,12 +839,7 @@ fun SettingsScreen(
                                 backupMessage = "Función disponible solo en la versión Premium"
                                 return@FocusableCard
                             }
-                            val success = viewModel.repository.importLocalBackup()
-                            if (success) {
-                                backupMessage = "Ajustes y favoritos restaurados con éxito desde Descargas (tivipro_backup.json)"
-                            } else {
-                                backupMessage = "No se encontró el archivo tivipro_backup.json en Descargas"
-                            }
+                            openDocumentLauncher.launch(arrayOf("application/json", "*/*"))
                         },
                         modifier = Modifier.weight(1f).height(42.dp),
                         shape = RoundedCornerShape(8.dp),
@@ -830,7 +847,7 @@ fun SettingsScreen(
                         colors = CardDefaults.cardColors(containerColor = Color(0xFF2A2A40))
                     ) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("RESTAURAR AJUSTES", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = Color.White)
+                            Text("RESTAURAR DESDE DRIVE", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = Color.White)
                         }
                     }
                 }
