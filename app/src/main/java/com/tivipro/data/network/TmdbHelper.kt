@@ -82,6 +82,20 @@ object TmdbHelper {
         val knownForMovies: List<TmdbMovieKnownFor> = emptyList()
     )
 
+    data class TmdbActorCredit(
+        val tmdbId: Long,
+        val title: String,
+        val releaseYear: String? = null,
+        val character: String? = null,
+        val isMovie: Boolean
+    )
+
+    data class TmdbActorSearchResult(
+        val actorName: String,
+        val movieCredits: List<TmdbActorCredit> = emptyList(),
+        val tvCredits: List<TmdbActorCredit> = emptyList()
+    )
+
     private fun cleanTitleForTmdb(rawTitle: String): String {
         var title = rawTitle
         title = title.replace(Regex("""\[.*?]"""), " ")
@@ -432,6 +446,117 @@ object TmdbHelper {
         }
     }
 
+    private val sessionActorSearchCache = java.util.concurrent.ConcurrentHashMap<String, List<TmdbActorSearchResult>>()
+
+    suspend fun searchActorCredits(query: String): List<TmdbActorSearchResult> = withContext(Dispatchers.IO) {
+        if (TMDB_API_KEY.isBlank()) return@withContext emptyList()
+        val normalizedQuery = SearchNormalization.normalizeText(query)
+        if (normalizedQuery.length < 3) return@withContext emptyList()
+
+        sessionActorSearchCache[normalizedQuery]?.let { return@withContext it }
+
+        try {
+            val encodedQuery = URLEncoder.encode(query.trim(), "UTF-8")
+            val client = NetworkModule.getOkHttpClient()
+
+            // 1. Search Person by Query
+            val searchUrl = "https://api.themoviedb.org/3/search/person?api_key=$TMDB_API_KEY&query=$encodedQuery&language=es-ES"
+            val searchRequest = Request.Builder().url(searchUrl).build()
+
+            val matchingPersons = mutableListOf<JSONObject>()
+            client.newCall(searchRequest).execute().use { response ->
+                if (response.isSuccessful) {
+                    val body = response.body.string()
+                    val json = JSONObject(body)
+                    val results = json.optJSONArray("results")
+                    if (results != null) {
+                        for (i in 0 until results.length()) {
+                            val p = results.getJSONObject(i)
+                            val pName = p.optString("name", "")
+                            val normalizedPName = SearchNormalization.normalizeText(pName)
+                            if (SearchNormalization.matchesWordAgnostic(normalizedPName, normalizedQuery) || SearchNormalization.matchesWordAgnostic(normalizedQuery, normalizedPName)) {
+                                matchingPersons.add(p)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (matchingPersons.isEmpty()) {
+                sessionActorSearchCache[normalizedQuery] = emptyList()
+                return@withContext emptyList()
+            }
+
+            matchingPersons.sortByDescending { it.optDouble("popularity", 0.0) }
+            val topPersons = matchingPersons.take(3)
+
+            val actorResults = mutableListOf<TmdbActorSearchResult>()
+
+            for (personObj in topPersons) {
+                val personId = personObj.optInt("id", 0)
+                val personName = personObj.optString("name", query)
+                if (personId == 0) continue
+
+                val movieCredits = mutableListOf<TmdbActorCredit>()
+                val movieUrl = "https://api.themoviedb.org/3/person/$personId/movie_credits?api_key=$TMDB_API_KEY&language=es-ES"
+                try {
+                    val req = Request.Builder().url(movieUrl).build()
+                    client.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val cJson = JSONObject(resp.body.string())
+                            val castArr = cJson.optJSONArray("cast")
+                            if (castArr != null) {
+                                for (j in 0 until castArr.length()) {
+                                    val item = castArr.getJSONObject(j)
+                                    val mId = item.optLong("id", 0L)
+                                    val mTitle = item.optString("title", "").ifBlank { item.optString("original_title", "") }
+                                    val mDate = item.optString("release_date", "")
+                                    val mYear = if (mDate.length >= 4) mDate.take(4) else null
+                                    val character = item.optString("character", "").ifBlank { null }
+                                    if (mId > 0L && mTitle.isNotBlank()) {
+                                        movieCredits.add(TmdbActorCredit(mId, mTitle, mYear, character, isMovie = true))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+
+                val tvCredits = mutableListOf<TmdbActorCredit>()
+                val tvUrl = "https://api.themoviedb.org/3/person/$personId/tv_credits?api_key=$TMDB_API_KEY&language=es-ES"
+                try {
+                    val req = Request.Builder().url(tvUrl).build()
+                    client.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val cJson = JSONObject(resp.body.string())
+                            val castArr = cJson.optJSONArray("cast")
+                            if (castArr != null) {
+                                for (j in 0 until castArr.length()) {
+                                    val item = castArr.getJSONObject(j)
+                                    val sId = item.optLong("id", 0L)
+                                    val sTitle = item.optString("name", "").ifBlank { item.optString("original_name", "") }
+                                    val sDate = item.optString("first_air_date", "")
+                                    val sYear = if (sDate.length >= 4) sDate.take(4) else null
+                                    val character = item.optString("character", "").ifBlank { null }
+                                    if (sId > 0L && sTitle.isNotBlank()) {
+                                        tvCredits.add(TmdbActorCredit(sId, sTitle, sYear, character, isMovie = false))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+
+                actorResults.add(TmdbActorSearchResult(personName, movieCredits, tvCredits))
+            }
+
+            sessionActorSearchCache[normalizedQuery] = actorResults
+            actorResults
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     suspend fun enrichMovie(movie: VodMovie): VodMovie {
         val detail = fetchTmdbMovieDetail(movie.name) ?: return movie
         val resolvedTmdbId = detail.tmdbId ?: movie.tmdbId
@@ -439,6 +564,12 @@ object TmdbHelper {
             try {
                 com.tivipro.data.repository.DataRepositoryImpl.getInstance(com.tivipro.TiviProApplication.instance)
                     .saveTmdbIdForMovie(movie.id, resolvedTmdbId)
+            } catch (_: Exception) {}
+        }
+        if (detail.cast.isNotEmpty()) {
+            try {
+                com.tivipro.data.repository.DataRepositoryImpl.getInstance(com.tivipro.TiviProApplication.instance)
+                    .saveCastForTitle(movie.id, detail.cast.map { it.name }.toSet(), resolvedTmdbId)
             } catch (_: Exception) {}
         }
         return movie.copy(

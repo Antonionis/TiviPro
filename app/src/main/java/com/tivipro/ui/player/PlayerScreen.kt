@@ -84,6 +84,7 @@ import kotlinx.coroutines.delay
 fun PlayerScreen(
     playbackTarget: PlaybackTarget,
     repository: DataRepository,
+    liveTvPlayer: ExoPlayer? = null,
     onChannelChange: (LiveChannel) -> Unit = {},
     onNextEpisode: (() -> Unit)? = null,
     onBackClick: () -> Unit,
@@ -92,6 +93,10 @@ fun PlayerScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val focusManager = LocalFocusManager.current
+
+    val isReusingPlayer = remember(playbackTarget.isLive, liveTvPlayer) {
+        playbackTarget.isLive && liveTvPlayer != null
+    }
 
     // Player States
     var isPlaying by remember { mutableStateOf(true) }
@@ -106,8 +111,6 @@ fun PlayerScreen(
     var aspectRatioMode by remember { mutableStateOf(AspectRatioMode.FIT) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var lastUserInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
-
-
 
     // Live Channels & EPG State
     var liveChannels by remember { mutableStateOf<List<LiveChannel>>(emptyList()) }
@@ -137,7 +140,7 @@ fun PlayerScreen(
     var currentFallbackIndex by remember { mutableIntStateOf(0) }
 
     // ExoPlayer Instance
-    val exoPlayer = remember(context) {
+    val fallbackExoPlayer = remember(context) {
         val playerOkHttpClient = repository.getPlayerOkHttpClient()
         val okHttpDataSourceFactory = OkHttpDataSource.Factory(playerOkHttpClient)
             .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
@@ -153,15 +156,19 @@ fun PlayerScreen(
             }
     }
 
+    val exoPlayer = if (isReusingPlayer) liveTvPlayer!! else fallbackExoPlayer
+
     // Intercept back button, stop ExoPlayer, release resources, and return directly to previous screen
     val handleBackPress = {
         if (isDrawerOpen) {
             isDrawerOpen = false
         } else {
-            try {
-                exoPlayer.stop()
-                exoPlayer.release()
-            } catch (_: Exception) {}
+            if (!isReusingPlayer) {
+                try {
+                    exoPlayer.stop()
+                    exoPlayer.release()
+                } catch (_: Exception) {}
+            }
             onBackClick()
         }
     }
@@ -197,17 +204,25 @@ fun PlayerScreen(
     // Prepare stream whenever currentStreamUrl changes
     LaunchedEffect(currentStreamUrl) {
         errorMessage = null
-        isBuffering = true
+        isBuffering = exoPlayer.playbackState == Player.STATE_BUFFERING
         fallbackUrls = generateFallbackUrls(currentStreamUrl)
         currentFallbackIndex = 0
         val urlToPlay = fallbackUrls.getOrNull(0) ?: currentStreamUrl
-        exoPlayer.stop()
-        exoPlayer.setMediaItem(MediaItem.fromUri(urlToPlay))
-        if (playbackTarget.startPositionMs > 0L) {
-            exoPlayer.seekTo(playbackTarget.startPositionMs)
+
+        val currentUri = exoPlayer.currentMediaItem?.localConfiguration?.uri?.toString()
+        if (currentUri != urlToPlay || exoPlayer.playbackState == Player.STATE_IDLE || exoPlayer.playbackState == Player.STATE_ENDED) {
+            try {
+                exoPlayer.stop()
+                exoPlayer.setMediaItem(MediaItem.fromUri(urlToPlay))
+                if (playbackTarget.startPositionMs > 0L) {
+                    exoPlayer.seekTo(playbackTarget.startPositionMs)
+                }
+                exoPlayer.prepare()
+                exoPlayer.play()
+            } catch (_: Exception) {}
+        } else {
+            isBuffering = false
         }
-        exoPlayer.prepare()
-        exoPlayer.play()
 
         if (!playbackTarget.isLive && playbackTarget.mediaId != null) {
             if (playbackTarget.isMovie) {
@@ -400,7 +415,9 @@ fun PlayerScreen(
                     )
                 }
             }
-            exoPlayer.release()
+            if (!isReusingPlayer) {
+                exoPlayer.release()
+            }
         }
     }
 
@@ -661,6 +678,7 @@ fun PlayerScreen(
                     }
                 },
                 update = { playerView ->
+                    playerView.player = exoPlayer
                     playerView.resizeMode = aspectRatioMode.resizeMode
                     playerView.keepScreenOn = isPlaying
                 },

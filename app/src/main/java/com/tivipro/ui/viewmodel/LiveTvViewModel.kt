@@ -1,7 +1,13 @@
 ﻿package com.tivipro.ui.viewmodel
 
+import android.content.Context
+import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.tivipro.data.repository.DataRepository
 import com.tivipro.model.Category
 import com.tivipro.model.EpgProgram
@@ -28,6 +34,45 @@ class LiveTvViewModel(
 
     private val _uiState = MutableStateFlow(LiveTvUiState())
     val uiState: StateFlow<LiveTvUiState> = _uiState.asStateFlow()
+
+    private var _liveTvPlayer: ExoPlayer? = null
+
+    @OptIn(UnstableApi::class)
+    fun getOrCreatePlayer(context: Context): ExoPlayer {
+        val player = _liveTvPlayer
+        if (player != null) {
+            return player
+        }
+        val playerOkHttpClient = repository.getPlayerOkHttpClient()
+        val okHttpDataSourceFactory = OkHttpDataSource.Factory(playerOkHttpClient)
+            .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
+        val mediaSourceFactory = DefaultMediaSourceFactory(okHttpDataSourceFactory)
+
+        val newPlayer = ExoPlayer.Builder(context.applicationContext)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build().apply {
+                volume = 1.0f
+                playWhenReady = true
+            }
+        _liveTvPlayer = newPlayer
+        return newPlayer
+    }
+
+    fun releasePlayer() {
+        _liveTvPlayer?.let { player ->
+            try {
+                player.stop()
+                player.clearMediaItems()
+                player.release()
+            } catch (_: Exception) {}
+        }
+        _liveTvPlayer = null
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        releasePlayer()
+    }
 
     init {
         loadData()

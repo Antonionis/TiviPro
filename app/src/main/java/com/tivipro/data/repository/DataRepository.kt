@@ -73,6 +73,8 @@ interface DataRepository {
     fun setDohEnabled(enabled: Boolean)
     fun setEpgSourceMode(mode: EpgSourceMode)
     fun setPremiumStatus(isPremium: Boolean)
+    fun isTrialActive(context: Context? = null): Boolean
+    fun getTrialRemainingHours(context: Context? = null): Int
     fun getOkHttpClient(): okhttp3.OkHttpClient
     fun getPlayerOkHttpClient(): okhttp3.OkHttpClient
 
@@ -140,12 +142,15 @@ interface DataRepository {
     suspend fun getAllLiveCategories(): List<Category>
     fun getCategoryOrder(): List<String>
     fun saveCategoryOrder(order: List<String>)
-    fun exportLocalBackup(): Boolean
-    fun importLocalBackup(): Boolean
     fun exportBackupToJson(): String
     fun importBackupFromJson(jsonStr: String): Boolean
 
+    fun getPersistentCastIndex(): Map<String, Set<String>>
+    fun saveCastForTitle(itemId: String, actorNames: Set<String>, tmdbId: Long? = null)
+    fun cleanupCastIndex(validItemIds: Set<String>)
+
     fun getSavedPlaylists(): List<com.tivipro.model.SavedPlaylist>
+    fun getMaxAllowedPlaylists(): Int
     fun savePlaylist(playlist: com.tivipro.model.SavedPlaylist)
     fun deletePlaylist(playlistId: String)
     suspend fun switchPlaylist(playlistId: String): Boolean
@@ -183,9 +188,46 @@ class DataRepositoryImpl private constructor(
         appContext?.getSharedPreferences("tivipro_session", Context.MODE_PRIVATE)
     }
 
-    private val prefs: SharedPreferences? by lazy {
+    private val prefs: SharedPreferences by lazy {
         appContext?.let { ctx ->
             createOrRecoverPrefs(ctx)
+        } ?: testPrefs ?: InMemorySharedPreferences().also { testPrefs = it }
+    }
+    private var testPrefs: SharedPreferences? = null
+
+    private class InMemorySharedPreferences : SharedPreferences {
+        private val map = mutableMapOf<String, Any?>()
+
+        override fun getAll(): Map<String, *> = map.toMap()
+        override fun getString(key: String, defValue: String?): String? = (map[key] as? String) ?: defValue
+        @Suppress("UNCHECKED_CAST")
+        override fun getStringSet(key: String, defValues: Set<String>?): Set<String>? = (map[key] as? Set<String>) ?: defValues
+        override fun getInt(key: String, defValue: Int): Int = (map[key] as? Int) ?: defValue
+        override fun getLong(key: String, defValue: Long): Long = (map[key] as? Long) ?: defValue
+        override fun getFloat(key: String, defValue: Float): Float = (map[key] as? Float) ?: defValue
+        override fun getBoolean(key: String, defValue: Boolean): Boolean = (map[key] as? Boolean) ?: defValue
+        override fun contains(key: String): Boolean = map.containsKey(key)
+        override fun edit(): SharedPreferences.Editor = Editor()
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+
+        inner class Editor : SharedPreferences.Editor {
+            private val changes = mutableMapOf<String, Any?>()
+            private val removes = mutableSetOf<String>()
+
+            override fun putString(key: String, value: String?): SharedPreferences.Editor { changes[key] = value; return this }
+            override fun putStringSet(key: String, values: Set<String>?): SharedPreferences.Editor { changes[key] = values; return this }
+            override fun putInt(key: String, value: Int): SharedPreferences.Editor { changes[key] = value; return this }
+            override fun putLong(key: String, value: Long): SharedPreferences.Editor { changes[key] = value; return this }
+            override fun putFloat(key: String, value: Float): SharedPreferences.Editor { changes[key] = value; return this }
+            override fun putBoolean(key: String, value: Boolean): SharedPreferences.Editor { changes[key] = value; return this }
+            override fun remove(key: String): SharedPreferences.Editor { removes.add(key); return this }
+            override fun clear(): SharedPreferences.Editor { map.clear(); return this }
+            override fun commit(): Boolean { apply(); return true }
+            override fun apply() {
+                removes.forEach { map.remove(it) }
+                map.putAll(changes)
+            }
         }
     }
 
@@ -299,15 +341,26 @@ class DataRepositoryImpl private constructor(
         prefs?.edit()?.putString("epg_source_mode", mode.name)?.apply()
     }
 
-    private fun isTrialActive(context: Context?): Boolean {
-        if (context == null) return false
-        val prefsDev = context.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)
+    override fun isTrialActive(context: Context?): Boolean {
+        val ctx = context ?: appContext ?: return false
+        val prefsDev = try { ctx.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE) } catch (_: Exception) { return false }
         var installMs = prefsDev.getLong("first_install_timestamp_ms", 0L)
         if (installMs == 0L) {
             installMs = System.currentTimeMillis()
             prefsDev.edit().putLong("first_install_timestamp_ms", installMs).apply()
         }
-        return (System.currentTimeMillis() - installMs) < (72 * 3600 * 1000L)
+        val elapsedMs = System.currentTimeMillis() - installMs
+        return elapsedMs in 0L..(72 * 3600 * 1000L)
+    }
+
+    override fun getTrialRemainingHours(context: Context?): Int {
+        val ctx = context ?: appContext ?: return 0
+        val prefsDev = try { ctx.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE) } catch (_: Exception) { return 0 }
+        val installMs = prefsDev.getLong("first_install_timestamp_ms", 0L)
+        if (installMs == 0L) return 72
+        val elapsedMs = System.currentTimeMillis() - installMs
+        val remainingMs = (72 * 3600 * 1000L) - elapsedMs
+        return (remainingMs / (3600 * 1000L)).toInt().coerceIn(0, 72)
     }
 
     private val _isPremium = MutableStateFlow<Boolean>(
@@ -315,28 +368,26 @@ class DataRepositoryImpl private constructor(
             val deviceId = appContext?.let { com.tivipro.data.network.DeviceManager.getDeviceId(it) } ?: ""
             val expectedToken = if (deviceId.isNotBlank()) "active_${deviceId.hashCode()}" else ""
             val devToken = appContext?.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)?.getString("p_status_v2", "") ?: ""
-            val sesToken = prefs?.getString("p_status_v2", "") ?: ""
+            val sesToken = prefs.getString("p_status_v2", "") ?: ""
             val isTokenValid = (devToken == expectedToken && expectedToken.isNotBlank()) || (sesToken == expectedToken && expectedToken.isNotBlank())
 
-            prefs?.getBoolean("is_premium", false) == true ||
-            appContext?.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)?.getBoolean("is_premium", false) == true ||
-            isTokenValid ||
-            isTrialActive(appContext)
+            (prefs.getBoolean("is_premium", false) == true ||
+            appContext?.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)?.getBoolean("is_premium", false) == true) &&
+            isTokenValid
         }
     )
     override val isPremium: StateFlow<Boolean> = _isPremium.asStateFlow()
 
     override fun setPremiumStatus(isPremium: Boolean) {
-        val effectiveIsPremium = isPremium || isTrialActive(appContext)
-        _isPremium.value = effectiveIsPremium
+        _isPremium.value = isPremium
         val deviceId = appContext?.let { com.tivipro.data.network.DeviceManager.getDeviceId(it) } ?: ""
         val expectedToken = if (deviceId.isNotBlank()) "active_${deviceId.hashCode()}" else ""
         val tokenToSave = if (isPremium) expectedToken else "inactive"
 
-        prefs?.edit()
-            ?.putBoolean("is_premium", isPremium)
-            ?.putString("p_status_v2", tokenToSave)
-            ?.apply()
+        prefs.edit()
+            .putBoolean("is_premium", isPremium)
+            .putString("p_status_v2", tokenToSave)
+            .apply()
         try {
             appContext?.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)
                 ?.edit()
@@ -345,14 +396,15 @@ class DataRepositoryImpl private constructor(
                 ?.apply()
         } catch (_: Exception) {}
 
-        if (!effectiveIsPremium) {
-            saveCategoryOrder(emptyList())
+        if (!isPremium) {
             val currentList = getSavedPlaylists()
-            if (currentList.size > 1) {
-                val active = currentList.firstOrNull { it.isActive } ?: currentList.firstOrNull()
-                if (active != null) {
-                    persistPlaylists(listOf(active.copy(isActive = true)))
+            if (currentList.isNotEmpty()) {
+                val activeIdx = currentList.indexOfFirst { it.isActive }
+                val targetActiveIdx = if (activeIdx >= 0) activeIdx else 0
+                val updatedList = currentList.mapIndexed { idx, pl ->
+                    pl.copy(isActive = (idx == targetActiveIdx))
                 }
+                persistPlaylists(updatedList)
             }
         }
     }
@@ -423,6 +475,7 @@ class DataRepositoryImpl private constructor(
         favoriteSeriesIds.clear()
         prefs?.edit()?.apply {
             putBoolean("is_logged_in", false)
+            putString("server_url", "")
             putString("username", "")
             putString("password", "")
             putString("m3u_url", "")
@@ -431,6 +484,7 @@ class DataRepositoryImpl private constructor(
         }
         saveDurableBackup { ed ->
             ed.putBoolean("is_logged_in", false)
+                .putString("server_url", "")
                 .putString("username", "")
                 .putString("password", "")
                 .putString("m3u_url", "")
@@ -497,6 +551,12 @@ class DataRepositoryImpl private constructor(
     override fun exportBackupToJson(): String {
         val json = org.json.JSONObject().apply {
             put("category_order", prefs?.getString("category_order", ""))
+            put("server_url", prefs?.getString("server_url", ""))
+            put("username", prefs?.getString("username", ""))
+            put("password", prefs?.getString("password", ""))
+            put("data_source_mode", prefs?.getString("data_source_mode", "XTREAM"))
+            put("m3u_url", prefs?.getString("m3u_url", ""))
+            put("is_logged_in", prefs?.getBoolean("is_logged_in", false) == true)
 
             val hiddenSet = prefs?.getStringSet("hidden_category_ids", emptySet()) ?: emptySet()
             put("hidden_category_ids", org.json.JSONArray(hiddenSet))
@@ -509,6 +569,15 @@ class DataRepositoryImpl private constructor(
 
             val favSeries = favoriteSeriesIds
             put("favorite_series", org.json.JSONArray(favSeries))
+
+            val playlistsJsonStr = prefs?.getString("saved_playlists_json", "") ?: ""
+            if (playlistsJsonStr.isNotBlank()) {
+                try {
+                    put("saved_playlists", org.json.JSONArray(playlistsJsonStr))
+                } catch (_: Exception) {
+                    put("saved_playlists_str", playlistsJsonStr)
+                }
+            }
         }
         return json.toString()
     }
@@ -519,6 +588,12 @@ class DataRepositoryImpl private constructor(
             val json = org.json.JSONObject(jsonStr)
 
             val categoryOrder = json.optString("category_order", "")
+            val serverUrl = json.optString("server_url", "")
+            val username = json.optString("username", "")
+            val password = json.optString("password", "")
+            val dataSourceMode = json.optString("data_source_mode", "XTREAM")
+            val m3uUrl = json.optString("m3u_url", "")
+            val isLoggedIn = json.optBoolean("is_logged_in", true)
 
             val hiddenArray = json.optJSONArray("hidden_category_ids")
             val hiddenSet = mutableSetOf<String>()
@@ -555,142 +630,44 @@ class DataRepositoryImpl private constructor(
                 prefs?.edit()?.putStringSet("favorite_series_ids", favoriteSeriesIds.toSet())?.apply()
             }
 
+            val playlistsArray = json.optJSONArray("saved_playlists")
+            val playlistsStr = json.optString("saved_playlists_str", "")
+
             val p = prefs
             if (p != null) {
                 val editor = p.edit()
                 if (categoryOrder.isNotBlank()) editor.putString("category_order", categoryOrder)
+                if (serverUrl.isNotBlank()) editor.putString("server_url", serverUrl)
+                if (username.isNotBlank()) editor.putString("username", username)
+                if (password.isNotBlank()) editor.putString("password", password)
+                if (dataSourceMode.isNotBlank()) editor.putString("data_source_mode", dataSourceMode)
+                if (m3uUrl.isNotBlank()) editor.putString("m3u_url", m3uUrl)
+                editor.putBoolean("is_logged_in", true)
                 if (hiddenSet.isNotEmpty()) editor.putStringSet("hidden_category_ids", hiddenSet)
+                if (playlistsArray != null) {
+                    editor.putString("saved_playlists_json", playlistsArray.toString())
+                } else if (playlistsStr.isNotBlank()) {
+                    editor.putString("saved_playlists_json", playlistsStr)
+                }
                 editor.commit()
+                saveDurableBackup { ed ->
+                    if (serverUrl.isNotBlank()) ed.putString("server_url", serverUrl)
+                    if (username.isNotBlank()) ed.putString("username", username)
+                    if (password.isNotBlank()) ed.putString("password", password)
+                    ed.putBoolean("is_logged_in", true)
+                }
             }
+
+            if (serverUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank()) {
+                saveSession(serverUrl, username, password)
+            } else if (m3uUrl.isNotBlank()) {
+                _isLoggedIn.value = true
+                _activeMode.value = DataSourceMode.M3U
+            } else if (getSavedPlaylists().isNotEmpty()) {
+                _isLoggedIn.value = true
+            }
+
             true
-        } catch (e: Exception) {
-            e.printStackTrace()
-            false
-        }
-    }
-
-    override fun exportLocalBackup(): Boolean {
-        return try {
-            val jsonStr = exportBackupToJson()
-            var savedAtLeastOne = false
-
-            val p = prefs
-            if (p != null) {
-                p.edit().putString("tivipro_local_backup", jsonStr).commit()
-                savedAtLeastOne = true
-            }
-
-            // Save as tivipro_backup.json
-            val filenames = listOf("tivipro_backup.json")
-
-            // 1. Try Internal Files Dir
-            try {
-                appContext?.let { ctx ->
-                    for (fn in filenames) {
-                        val file = java.io.File(ctx.filesDir, fn)
-                        if (file.exists()) file.delete()
-                        file.writeText(jsonStr)
-                    }
-                    savedAtLeastOne = true
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-
-            // 2. Try App External Files Dir
-            try {
-                appContext?.let { ctx ->
-                    val extDir = ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: ctx.getExternalFilesDir(null)
-                    if (extDir != null) {
-                        if (!extDir.exists()) extDir.mkdirs()
-                        for (fn in filenames) {
-                            val file = java.io.File(extDir, fn)
-                            if (file.exists()) file.delete()
-                            file.writeText(jsonStr)
-                        }
-                        savedAtLeastOne = true
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-
-            // 3. Try Public Downloads
-            try {
-                val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
-                if (downloadsDir != null) {
-                    if (!downloadsDir.exists()) downloadsDir.mkdirs()
-                    for (fn in filenames) {
-                        val file = java.io.File(downloadsDir, fn)
-                        if (file.exists()) file.delete()
-                        file.writeText(jsonStr)
-                    }
-                    savedAtLeastOne = true
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-
-            savedAtLeastOne
-        } catch (e: Exception) {
-            e.printStackTrace()
-            false
-        }
-    }
-
-    override fun importLocalBackup(): Boolean {
-        return try {
-            var rawJson = ""
-            val filenames = listOf("tivipro_backup.json")
-
-            // 1. Check Public Downloads first (for tivipro_backup.json)
-            val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
-            if (downloadsDir != null && downloadsDir.exists()) {
-                for (fn in filenames) {
-                    val pubFile = java.io.File(downloadsDir, fn)
-                    if (pubFile.exists() && pubFile.length() > 0) {
-                        rawJson = pubFile.readText()
-                        if (rawJson.isNotBlank()) break
-                    }
-                }
-            }
-
-            // 2. Check App External Files Dir
-            if (rawJson.isBlank()) {
-                appContext?.let { ctx ->
-                    val extDir = ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: ctx.getExternalFilesDir(null)
-                    if (extDir != null && extDir.exists()) {
-                        for (fn in filenames) {
-                            val extFile = java.io.File(extDir, fn)
-                            if (extFile.exists() && extFile.length() > 0) {
-                                rawJson = extFile.readText()
-                                if (rawJson.isNotBlank()) break
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 3. Check Internal Files Dir
-            if (rawJson.isBlank()) {
-                appContext?.let { ctx ->
-                    for (fn in filenames) {
-                        val intFile = java.io.File(ctx.filesDir, fn)
-                        if (intFile.exists() && intFile.length() > 0) {
-                            rawJson = intFile.readText()
-                            if (rawJson.isNotBlank()) break
-                        }
-                    }
-                }
-            }
-
-            // 4. Check SharedPreferences Backup
-            if (rawJson.isBlank()) {
-                rawJson = prefs?.getString("tivipro_local_backup", "") ?: ""
-            }
-
-            if (rawJson.isBlank()) return false
-            importBackupFromJson(rawJson)
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -814,7 +791,7 @@ class DataRepositoryImpl private constructor(
                 cachedM3uResult?.categories?.filter { it.type == CategoryType.LIVE } ?: emptyList()
             }
         }
-        val order = getCategoryOrder()
+        val order = if (isPremium.value) getCategoryOrder() else emptyList()
         return if (order.isNotEmpty()) {
             rawCats.sortedBy { cat ->
                 val idx = order.indexOf(cat.id)
@@ -901,7 +878,7 @@ class DataRepositoryImpl private constructor(
     }
 
     override suspend fun getVodCategories(): List<Category> {
-        return when (_activeMode.value) {
+        val rawCats = when (_activeMode.value) {
             DataSourceMode.MOCK -> emptyList()
             DataSourceMode.XTREAM -> {
                 if (xtreamVodCategories.isNotEmpty()) xtreamVodCategories
@@ -916,6 +893,13 @@ class DataRepositoryImpl private constructor(
                 cachedM3uResult?.categories?.filter { it.type == CategoryType.VOD } ?: emptyList()
             }
         }
+        val order = if (isPremium.value) getCategoryOrder() else emptyList()
+        return if (order.isNotEmpty()) {
+            rawCats.sortedBy { cat ->
+                val idx = order.indexOf(cat.id)
+                if (idx >= 0) idx else 999
+            }
+        } else rawCats
     }
 
     override suspend fun getVodMovies(categoryId: String?): List<VodMovie> {
@@ -940,13 +924,24 @@ class DataRepositoryImpl private constructor(
             rawMovies.filter { it.categoryId == categoryId }
         }
 
+        val castIndex = getPersistentCastIndex()
         return filtered.map { m ->
-            m.copy(isFavorite = favoriteMovieIds.contains(m.id))
+            val savedTmdbId = getTmdbIdForMovie(m.id) ?: m.tmdbId
+            val savedCastNames = castIndex[m.id]
+            val mergedCast = if (!savedCastNames.isNullOrEmpty() && m.cast.isEmpty()) {
+                savedCastNames.map { com.tivipro.model.CastMember(name = it) }
+            } else m.cast
+
+            m.copy(
+                isFavorite = favoriteMovieIds.contains(m.id),
+                tmdbId = savedTmdbId,
+                cast = mergedCast
+            )
         }
     }
 
     override suspend fun getSeriesCategories(): List<Category> {
-        return when (_activeMode.value) {
+        val rawCats = when (_activeMode.value) {
             DataSourceMode.MOCK -> emptyList()
             DataSourceMode.XTREAM -> {
                 if (xtreamSeriesCategories.isNotEmpty()) xtreamSeriesCategories
@@ -970,6 +965,13 @@ class DataRepositoryImpl private constructor(
                 cachedM3uResult?.categories?.filter { it.type == CategoryType.SERIES } ?: emptyList()
             }
         }
+        val order = if (isPremium.value) getCategoryOrder() else emptyList()
+        return if (order.isNotEmpty()) {
+            rawCats.sortedBy { cat ->
+                val idx = order.indexOf(cat.id)
+                if (idx >= 0) idx else 999
+            }
+        } else rawCats
     }
 
     override suspend fun getSeriesList(categoryId: String?): List<Series> {
@@ -1003,8 +1005,19 @@ class DataRepositoryImpl private constructor(
             rawSeries.filter { it.categoryId == categoryId }
         }
 
+        val castIndex = getPersistentCastIndex()
         return filtered.map { s ->
-            s.copy(isFavorite = favoriteSeriesIds.contains(s.id))
+            val savedTmdbId = getTmdbIdForSeries(s.id) ?: s.tmdbId
+            val savedCastNames = castIndex[s.id]
+            val mergedCast = if (!savedCastNames.isNullOrEmpty() && s.cast.isEmpty()) {
+                savedCastNames.map { com.tivipro.model.CastMember(name = it) }
+            } else s.cast
+
+            s.copy(
+                isFavorite = favoriteSeriesIds.contains(s.id),
+                tmdbId = savedTmdbId,
+                cast = mergedCast
+            )
         }
     }
 
@@ -1176,7 +1189,7 @@ class DataRepositoryImpl private constructor(
     }
 
     override fun getSavedPlaylists(): List<com.tivipro.model.SavedPlaylist> {
-        val jsonStr = prefs?.getString("saved_playlists_json", "") ?: ""
+        val jsonStr = prefs.getString("saved_playlists_json", "") ?: ""
         if (jsonStr.isBlank()) {
             val acc = _activeXtreamAccount.value
             if (acc != null && acc.serverUrl.isNotBlank()) {
@@ -1195,47 +1208,118 @@ class DataRepositoryImpl private constructor(
             }
             return emptyList()
         }
-        val res = try {
-            val array = org.json.JSONArray(jsonStr)
-            val list = mutableListOf<com.tivipro.model.SavedPlaylist>()
-            for (i in 0 until array.length()) {
-                val obj = array.getJSONObject(i)
-                val id = obj.optString("id")
-                val name = obj.optString("name")
-                val modeStr = obj.optString("mode", "XTREAM")
-                val mode = if (modeStr == "M3U") DataSourceMode.M3U else DataSourceMode.XTREAM
-                val serverUrl = obj.optString("serverUrl")
-                val username = obj.optString("username")
-                val password = obj.optString("password")
-                val m3uUrl = obj.optString("m3uUrl")
-                val isActive = obj.optBoolean("isActive", false)
-                list.add(
-                    com.tivipro.model.SavedPlaylist(
-                        id = id,
-                        name = name,
-                        mode = mode,
-                        serverUrl = serverUrl,
-                        username = username,
-                        password = password,
-                        m3uUrl = m3uUrl,
-                        isActive = isActive
-                    )
-                )
-            }
-            list
-        } catch (_: Exception) {
-            emptyList()
-        }
+        val res = parsePlaylistListJson(jsonStr)
         _activePlaylist.value = res.firstOrNull { it.isActive } ?: res.firstOrNull()
         return res
     }
 
+    private fun escapeJsonStr(str: String?): String {
+        if (str == null) return ""
+        return str.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+    }
+
+    private fun extractJsonField(jsonObjStr: String, fieldName: String): String {
+        val pattern = Regex("""\"$fieldName\"\s*:\s*\"([^\"]*)\"""")
+        val match = pattern.find(jsonObjStr)
+        return match?.groupValues?.getOrNull(1) ?: ""
+    }
+
+    private fun parsePlaylistListJson(jsonStr: String): List<com.tivipro.model.SavedPlaylist> {
+        if (jsonStr.isBlank()) return emptyList()
+        val list = mutableListOf<com.tivipro.model.SavedPlaylist>()
+        try {
+            val array = org.json.JSONArray(jsonStr)
+            if (array.length() > 0) {
+                for (i in 0 until array.length()) {
+                    val obj = array.getJSONObject(i)
+                    val id = obj.optString("id", "")
+                    val name = obj.optString("name", "")
+                    val modeStr = obj.optString("mode", "XTREAM")
+                    val mode = if (modeStr == "M3U") DataSourceMode.M3U else DataSourceMode.XTREAM
+                    val serverUrl = obj.optString("serverUrl", "")
+                    val username = obj.optString("username", "")
+                    val password = obj.optString("password", "")
+                    val m3uUrl = obj.optString("m3uUrl", "")
+                    val isActive = obj.optBoolean("isActive", false)
+                    if (id.isNotBlank()) {
+                        list.add(
+                            com.tivipro.model.SavedPlaylist(
+                                id = id, name = name, mode = mode,
+                                serverUrl = serverUrl, username = username, password = password,
+                                m3uUrl = m3uUrl, isActive = isActive
+                            )
+                        )
+                    }
+                }
+                if (list.isNotEmpty()) return list
+            }
+        } catch (_: Exception) {}
+
+        try {
+            val objectRegex = Regex("""\{[^}]*\}""")
+            val matches = objectRegex.findAll(jsonStr)
+            for (m in matches) {
+                val objStr = m.value
+                val id = extractJsonField(objStr, "id")
+                val name = extractJsonField(objStr, "name")
+                val modeStr = extractJsonField(objStr, "mode")
+                val mode = if (modeStr == "M3U") DataSourceMode.M3U else DataSourceMode.XTREAM
+                val serverUrl = extractJsonField(objStr, "serverUrl")
+                val username = extractJsonField(objStr, "username")
+                val password = extractJsonField(objStr, "password")
+                val m3uUrl = extractJsonField(objStr, "m3uUrl")
+                val isActive = objStr.contains("\"isActive\":true")
+                if (id.isNotBlank()) {
+                    list.add(
+                        com.tivipro.model.SavedPlaylist(
+                            id = id, name = name, mode = mode,
+                            serverUrl = serverUrl, username = username, password = password,
+                            m3uUrl = m3uUrl, isActive = isActive
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {}
+        return list
+    }
+
+    private fun persistPlaylists(list: List<com.tivipro.model.SavedPlaylist>) {
+        try {
+            val sb = StringBuilder("[")
+            list.forEachIndexed { i, pl ->
+                if (i > 0) sb.append(",")
+                sb.append("{")
+                sb.append("\"id\":\"").append(escapeJsonStr(pl.id)).append("\",")
+                sb.append("\"name\":\"").append(escapeJsonStr(pl.name)).append("\",")
+                sb.append("\"mode\":\"").append(pl.mode.name).append("\",")
+                sb.append("\"serverUrl\":\"").append(escapeJsonStr(pl.serverUrl)).append("\",")
+                sb.append("\"username\":\"").append(escapeJsonStr(pl.username)).append("\",")
+                sb.append("\"password\":\"").append(escapeJsonStr(pl.password)).append("\",")
+                sb.append("\"m3uUrl\":\"").append(escapeJsonStr(pl.m3uUrl)).append("\",")
+                sb.append("\"isActive\":").append(pl.isActive)
+                sb.append("}")
+            }
+            sb.append("]")
+            prefs.edit().putString("saved_playlists_json", sb.toString()).apply()
+        } catch (_: Exception) {}
+    }
+
+    override fun getMaxAllowedPlaylists(): Int = if (isPremium.value) 5 else 1
+
     override fun savePlaylist(playlist: com.tivipro.model.SavedPlaylist) {
         val currentList = getSavedPlaylists().toMutableList()
         val existingIndex = currentList.indexOfFirst { it.id == playlist.id }
+        val maxAllowed = getMaxAllowedPlaylists()
         if (existingIndex >= 0) {
             currentList[existingIndex] = playlist
         } else {
+            if (currentList.size >= maxAllowed) {
+                if (!isPremium.value) {
+                    throw IllegalStateException("La versión gratuita permite 1 lista. Pásate a Premium para añadir hasta 5.")
+                } else {
+                    throw IllegalStateException("Has alcanzado el límite máximo de 5 listas de reproducción.")
+                }
+            }
             currentList.add(playlist)
         }
         persistPlaylists(currentList)
@@ -1271,25 +1355,7 @@ class DataRepositoryImpl private constructor(
         return false
     }
 
-    private fun persistPlaylists(list: List<com.tivipro.model.SavedPlaylist>) {
-        try {
-            val array = org.json.JSONArray()
-            for (pl in list) {
-                val obj = org.json.JSONObject().apply {
-                    put("id", pl.id)
-                    put("name", pl.name)
-                    put("mode", pl.mode.name)
-                    put("serverUrl", pl.serverUrl)
-                    put("username", pl.username)
-                    put("password", pl.password)
-                    put("m3uUrl", pl.m3uUrl)
-                    put("isActive", pl.isActive)
-                }
-                array.put(obj)
-            }
-            prefs?.edit()?.putString("saved_playlists_json", array.toString())?.apply()
-        } catch (_: Exception) {}
-    }
+
 
     override suspend fun getSportsEvents(): List<SportsEvent> = withContext(Dispatchers.IO) {
         val channels = getLiveChannels()
@@ -1332,6 +1398,14 @@ private fun cleanTitleRepo(rawTitle: String): String {
 
         val cleanQ = cleanTitle(query)
 
+        val actorDetail = if (q.length >= 3) {
+            try {
+                com.tivipro.data.network.TmdbHelper.fetchTmdbPersonDetail(q)
+            } catch (_: Exception) { null }
+        } else null
+
+        val actorKnownTitles: List<String> = actorDetail?.knownForMovies?.map { cleanTitle(it.title) } ?: emptyList()
+
         val matchingChannels = channels.filter { ch ->
             val cName = cleanTitle(ch.name)
             cName.contains(cleanQ) || cleanQ.contains(cName) || ch.name.lowercase().contains(q)
@@ -1339,12 +1413,28 @@ private fun cleanTitleRepo(rawTitle: String): String {
 
         val matchingMovies = movies.filter { m ->
             val cName = cleanTitle(m.name)
-            cName.contains(cleanQ) || cleanQ.contains(cName) || m.name.lowercase().contains(q) || m.description?.lowercase()?.contains(q) == true
+            val matchesTitle = cName.contains(cleanQ) || cleanQ.contains(cName) || m.name.lowercase().contains(q)
+            val matchesCast = m.cast.any { it.name.lowercase().contains(q) }
+            val matchesDesc = m.description?.lowercase()?.contains(q) == true
+            val matchesActorKnown = if (actorKnownTitles.isNotEmpty()) {
+                actorKnownTitles.any { knownTitle ->
+                    cName.contains(knownTitle) || knownTitle.contains(cName)
+                }
+            } else false
+            matchesTitle || matchesCast || matchesDesc || matchesActorKnown
         }
 
         val matchingSeries = series.filter { s ->
             val cName = cleanTitle(s.name)
-            cName.contains(cleanQ) || cleanQ.contains(cName) || s.name.lowercase().contains(q) || s.overview?.lowercase()?.contains(q) == true
+            val matchesTitle = cName.contains(cleanQ) || cleanQ.contains(cName) || s.name.lowercase().contains(q)
+            val matchesCast = s.cast.any { it.name.lowercase().contains(q) }
+            val matchesDesc = s.overview?.lowercase()?.contains(q) == true
+            val matchesActorKnown = if (actorKnownTitles.isNotEmpty()) {
+                actorKnownTitles.any { knownTitle ->
+                    cName.contains(knownTitle) || knownTitle.contains(cName)
+                }
+            } else false
+            matchesTitle || matchesCast || matchesDesc || matchesActorKnown
         }
 
         SearchResult(
@@ -1428,6 +1518,78 @@ private fun cleanTitleRepo(rawTitle: String): String {
     }
     private val _watchedItemIdsFlow = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(watchedItemIds.toSet())
     override val watchedItemIdsFlow: kotlinx.coroutines.flow.StateFlow<Set<String>> = _watchedItemIdsFlow.asStateFlow()
+
+    private var cachedCastIndex: MutableMap<String, MutableSet<String>>? = null
+
+    override fun getPersistentCastIndex(): Map<String, Set<String>> {
+        if (cachedCastIndex == null) {
+            val jsonStr = prefs?.getString("persistent_cast_index_json", "") ?: ""
+            val map = mutableMapOf<String, MutableSet<String>>()
+            if (jsonStr.isNotBlank()) {
+                try {
+                    val json = org.json.JSONObject(jsonStr)
+                    val keys = json.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val arr = json.optJSONArray(k)
+                        val set = mutableSetOf<String>()
+                        if (arr != null) {
+                            for (i in 0 until arr.length()) {
+                                val v = arr.optString(i, "")
+                                if (v.isNotBlank()) set.add(v)
+                            }
+                        }
+                        if (set.isNotEmpty()) {
+                            map[k] = set
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+            cachedCastIndex = map
+        }
+        return cachedCastIndex ?: emptyMap()
+    }
+
+    override fun saveCastForTitle(itemId: String, actorNames: Set<String>, tmdbId: Long?) {
+        if (itemId.isBlank() || actorNames.isEmpty()) return
+        val map = getPersistentCastIndex().toMutableMap()
+        val existing = map[itemId]?.toMutableSet() ?: mutableSetOf()
+        val normalizedNames = actorNames.map { com.tivipro.data.network.SearchNormalization.normalizeText(it) }.filter { it.isNotBlank() }
+        existing.addAll(normalizedNames)
+        map[itemId] = existing
+        cachedCastIndex = map.mapValues { it.value.toMutableSet() }.toMutableMap()
+
+        if (tmdbId != null && tmdbId > 0) {
+            if (itemId.startsWith("mov_") || itemId.contains("movie")) {
+                saveTmdbIdForMovie(itemId, tmdbId)
+            } else {
+                saveTmdbIdForSeries(itemId, tmdbId)
+            }
+        }
+
+        persistCastIndex(map)
+    }
+
+    override fun cleanupCastIndex(validItemIds: Set<String>) {
+        if (validItemIds.isEmpty()) return
+        val map = getPersistentCastIndex().toMutableMap()
+        val initialSize = map.size
+        map.keys.retainAll(validItemIds)
+        if (map.size != initialSize) {
+            cachedCastIndex = map.mapValues { it.value.toMutableSet() }.toMutableMap()
+            persistCastIndex(map)
+        }
+    }
+
+    private fun persistCastIndex(map: Map<String, Set<String>>) {
+        try {
+            val json = org.json.JSONObject()
+            map.forEach { (k, set) ->
+                json.put(k, org.json.JSONArray(set))
+            }
+            prefs?.edit()?.putString("persistent_cast_index_json", json.toString())?.apply()
+        } catch (_: Exception) {}
+    }
 
     private val playbackPositions = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val playbackDurations = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -1629,15 +1791,18 @@ private fun cleanTitleRepo(rawTitle: String): String {
         val showTmdbId = series?.tmdbId ?: getTmdbIdForSeries(seriesId)
         val cleanShow = series?.name?.let { cleanTitleRepo(it) } ?: ""
 
-        val hasTraktShowActivity = (showTmdbId != null && showTmdbId > 0 && traktWatchedSet.contains("show:$showTmdbId")) ||
-                (cleanShow.isNotBlank() && traktWatchedSet.contains("show_title:$cleanShow")) ||
-                traktWatchedSet.any { key ->
-                    (showTmdbId != null && showTmdbId > 0 && key.startsWith("episode:$showTmdbId:")) ||
-                    (cleanShow.isNotBlank() && key.startsWith("episode_title:$cleanShow:"))
-                }
+        if ((showTmdbId != null && showTmdbId > 0 && traktWatchedSet.contains("show:$showTmdbId")) ||
+            (cleanShow.isNotBlank() && traktWatchedSet.contains("show_title:$cleanShow"))) {
+            return WatchStatus.COMPLETED
+        }
+
+        val hasTraktEpisodeActivity = traktWatchedSet.any { key ->
+            (showTmdbId != null && showTmdbId > 0 && key.startsWith("episode:$showTmdbId:")) ||
+            (cleanShow.isNotBlank() && key.startsWith("episode_title:$cleanShow:"))
+        }
 
         if (episodes.isEmpty()) {
-            return if (hasTraktShowActivity) WatchStatus.IN_PROGRESS else WatchStatus.NONE
+            return if (hasTraktEpisodeActivity) WatchStatus.IN_PROGRESS else WatchStatus.NONE
         }
 
         val watchedCount = episodes.count { ep -> isEpisodeWatched(showTmdbId, series?.name, ep) }
@@ -1645,7 +1810,7 @@ private fun cleanTitleRepo(rawTitle: String): String {
 
         return when {
             watchedCount == episodes.size -> WatchStatus.COMPLETED
-            watchedCount > 0 || inProgressCount > 0 || hasTraktShowActivity -> WatchStatus.IN_PROGRESS
+            watchedCount > 0 || inProgressCount > 0 || hasTraktEpisodeActivity -> WatchStatus.IN_PROGRESS
             else -> WatchStatus.NONE
         }
     }
@@ -1657,15 +1822,18 @@ private fun cleanTitleRepo(rawTitle: String): String {
         val showTmdbId = series.tmdbId ?: getTmdbIdForSeries(series.id)
         val cleanShow = cleanTitleRepo(series.name)
 
-        val hasTraktShowActivity = (showTmdbId != null && showTmdbId > 0 && traktWatchedSet.contains("show:$showTmdbId")) ||
-                (cleanShow.isNotBlank() && traktWatchedSet.contains("show_title:$cleanShow")) ||
-                traktWatchedSet.any { key ->
-                    (showTmdbId != null && showTmdbId > 0 && key.startsWith("episode:$showTmdbId:")) ||
-                    (cleanShow.isNotBlank() && key.startsWith("episode_title:$cleanShow:"))
-                }
+        if ((showTmdbId != null && showTmdbId > 0 && traktWatchedSet.contains("show:$showTmdbId")) ||
+            (cleanShow.isNotBlank() && traktWatchedSet.contains("show_title:$cleanShow"))) {
+            return WatchStatus.COMPLETED
+        }
+
+        val hasTraktEpisodeActivity = traktWatchedSet.any { key ->
+            (showTmdbId != null && showTmdbId > 0 && key.startsWith("episode:$showTmdbId:")) ||
+            (cleanShow.isNotBlank() && key.startsWith("episode_title:$cleanShow:"))
+        }
 
         if (episodes.isEmpty()) {
-            return if (hasTraktShowActivity) WatchStatus.IN_PROGRESS else WatchStatus.NONE
+            return if (hasTraktEpisodeActivity) WatchStatus.IN_PROGRESS else WatchStatus.NONE
         }
 
         val watchedCount = episodes.count { ep -> isEpisodeWatched(showTmdbId, series.name, ep) }
@@ -1673,7 +1841,7 @@ private fun cleanTitleRepo(rawTitle: String): String {
 
         return when {
             watchedCount == episodes.size -> WatchStatus.COMPLETED
-            watchedCount > 0 || inProgressCount > 0 || hasTraktShowActivity -> WatchStatus.IN_PROGRESS
+            watchedCount > 0 || inProgressCount > 0 || hasTraktEpisodeActivity -> WatchStatus.IN_PROGRESS
             else -> WatchStatus.NONE
         }
     }

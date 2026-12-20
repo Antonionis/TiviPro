@@ -126,7 +126,6 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
     fun uploadBackup() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null, successMessage = null)
-            dataRepository.exportLocalBackup()
             val jsonStr = dataRepository.exportBackupToJson()
             when (val result = repository.uploadBackup(jsonStr)) {
                 is DriveResult.Success -> {
@@ -146,7 +145,7 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun downloadBackup() {
+    fun downloadBackup(onRestored: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null, successMessage = null)
             when (val result = repository.downloadBackup()) {
@@ -157,6 +156,7 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
                         isLoading = false,
                         successMessage = if (success) "Ajustes y favoritos restaurados desde Google Drive." else "Error al importar datos del backup."
                     )
+                    onRestored(success)
                     loadMetadata()
                 }
                 is DriveResult.Error -> {
@@ -165,6 +165,7 @@ class DriveViewModel(application: Application) : AndroidViewModel(application) {
                         successMessage = null,
                         errorMessage = result.message
                     )
+                    onRestored(false)
                 }
             }
         }

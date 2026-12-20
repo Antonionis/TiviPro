@@ -32,15 +32,15 @@ android {
         applicationId = "com.tivipro"
         minSdk = 24
         targetSdk = 37
-        versionCode = 21
-        versionName = "2.1"
+        versionCode = 22
+        versionName = "2.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         val tmdbKey = secret("TMDB_API_KEY").ifBlank { "8476a7ab80ad76f0936744df0430e67c" }
         val traktKey = secret("TRAKT_CLIENT_ID").ifBlank { "3guafYpHbLYHojih11jw9UU52bN5n3KaN7PT-2qwAo8" }
-        val gdriveId = secret("GOOGLE_DRIVE_CLIENT_ID").ifBlank { "4561237890-abcdef.apps.googleusercontent.com" }
-        val gdriveSecret = secret("GOOGLE_DRIVE_CLIENT_SECRET").ifBlank { "GOCSPX-abcdef" }
+        val gdriveId = secret("GOOGLE_DRIVE_CLIENT_ID")
+        val gdriveSecret = secret("GOOGLE_DRIVE_CLIENT_SECRET")
         buildConfigField("String", "BASIC_AUTH_USER", quoted(secret("BASIC_AUTH_USER")))
         buildConfigField("String", "BASIC_AUTH_PASS", quoted(secret("BASIC_AUTH_PASS")))
         buildConfigField("String", "TMDB_API_KEY", quoted(tmdbKey))

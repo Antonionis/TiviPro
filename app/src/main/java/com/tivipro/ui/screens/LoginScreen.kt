@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import android.content.Context
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -57,6 +59,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.ui.draw.clip
@@ -276,10 +279,11 @@ fun LoginScreen(
                             }
                         }
                     } else {
-                        // Option Selector Tabs (Xtream Codes vs Lista M3U vs Iniciar con QR)
+                        // Option Selector Tabs (Xtream Codes vs Lista M3U vs Iniciar con QR vs Google Drive)
                         val xtreamTabFocus = remember { FocusRequester() }
                         val m3uTabFocus = remember { FocusRequester() }
                         val qrTabFocus = remember { FocusRequester() }
+                        val driveTabFocus = remember { FocusRequester() }
 
                         Row(
                             modifier = Modifier
@@ -314,13 +318,13 @@ fun LoginScreen(
                                         imageVector = Icons.Rounded.Dns,
                                         contentDescription = null,
                                         tint = if (uiState.selectedTab == LoginTab.XTREAM) Color.White else TextMuted,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
                                     Text(
                                         text = "Xtream",
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.5.sp,
                                         color = if (uiState.selectedTab == LoginTab.XTREAM) Color.White else TextMuted
                                     )
                                 }
@@ -355,13 +359,13 @@ fun LoginScreen(
                                         imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
                                         contentDescription = null,
                                         tint = if (uiState.selectedTab == LoginTab.M3U) Color.White else TextMuted,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
                                     Text(
-                                        text = "Lista M3U",
+                                        text = "M3U",
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.5.sp,
                                         color = if (uiState.selectedTab == LoginTab.M3U) Color.White else TextMuted
                                     )
                                 }
@@ -374,7 +378,7 @@ fun LoginScreen(
                                     .weight(1f)
                                     .height(42.dp)
                                     .focusRequester(qrTabFocus)
-                                    .focusProperties { left = m3uTabFocus }
+                                    .focusProperties { left = m3uTabFocus; right = driveTabFocus }
                                     .onFocusChanged { state ->
                                         if (state.isFocused) viewModel.onTabSelected(LoginTab.QR)
                                     },
@@ -393,17 +397,76 @@ fun LoginScreen(
                                         imageVector = Icons.Rounded.QrCodeScanner,
                                         contentDescription = null,
                                         tint = if (uiState.selectedTab == LoginTab.QR) Color.White else TextMuted,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
                                     Text(
-                                        text = "Iniciar con QR",
+                                        text = "QR",
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.5.sp,
                                         color = if (uiState.selectedTab == LoginTab.QR) Color.White else TextMuted
                                     )
                                 }
                             }
+
+                            // Google Drive Tab
+                            FocusableCard(
+                                onClick = { viewModel.onTabSelected(LoginTab.DRIVE) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .focusRequester(driveTabFocus)
+                                    .focusProperties { left = qrTabFocus }
+                                    .onFocusChanged { state ->
+                                        if (state.isFocused) viewModel.onTabSelected(LoginTab.DRIVE)
+                                    },
+                                shape = RoundedCornerShape(8.dp),
+                                elevation = 0.dp,
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (uiState.selectedTab == LoginTab.DRIVE) Color(0xFF4285F4) else Color.Transparent
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Cloud,
+                                        contentDescription = null,
+                                        tint = if (uiState.selectedTab == LoginTab.DRIVE) Color.White else TextMuted,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = "Backup Drive",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        color = if (uiState.selectedTab == LoginTab.DRIVE) Color.White else TextMuted
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        val driveViewModel: com.tivipro.data.gdrive.DriveViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                        val driveUiState by driveViewModel.uiState.collectAsState()
+                        var showDriveLoginDialog by remember { mutableStateOf(false) }
+
+                        if (showDriveLoginDialog) {
+                            com.tivipro.ui.screens.settings.DriveDeviceSyncDialog(
+                                deviceCodeInfo = driveUiState.deviceCodeInfo,
+                                statusMessage = driveUiState.statusMessage,
+                                isLoggedIn = driveUiState.isLoggedIn,
+                                onDismiss = {
+                                    showDriveLoginDialog = false
+                                    if (driveUiState.isLoggedIn) {
+                                        driveViewModel.downloadBackup()
+                                        onLoginSuccess()
+                                    }
+                                }
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(16.dp))
@@ -499,6 +562,95 @@ fun LoginScreen(
                                     CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
                                 } else {
                                     Text("CONECTAR AL SERVIDOR", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                }
+                            }
+                        } else if (uiState.selectedTab == LoginTab.DRIVE) {
+                            val driveViewModel: com.tivipro.data.gdrive.DriveViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                            val driveUiState by driveViewModel.uiState.collectAsState()
+                            var showDriveLoginDialog by remember { mutableStateOf(false) }
+
+                            LaunchedEffect(Unit) {
+                                if (!driveUiState.isLoggedIn) {
+                                    showDriveLoginDialog = true
+                                    driveViewModel.startDeviceCodeFlow()
+                                }
+                            }
+
+                            if (showDriveLoginDialog) {
+                                com.tivipro.ui.screens.settings.DriveDeviceSyncDialog(
+                                    deviceCodeInfo = driveUiState.deviceCodeInfo,
+                                    statusMessage = driveUiState.statusMessage,
+                                    isLoggedIn = driveUiState.isLoggedIn,
+                                    onDismiss = {
+                                        showDriveLoginDialog = false
+                                        if (driveUiState.isLoggedIn) {
+                                            driveViewModel.downloadBackup()
+                                            onLoginSuccess()
+                                        }
+                                    }
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Text(
+                                    text = "Restaurar datos desde Google Drive",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+
+                                Text(
+                                    text = if (driveUiState.isLoggedIn) "Cuenta de Google conectada" else "Vincula tu cuenta de Google escaneando el código QR.",
+                                    fontSize = 12.sp,
+                                    color = if (driveUiState.isLoggedIn) Color(0xFF00E676) else TextMuted,
+                                    textAlign = TextAlign.Center
+                                )
+
+                                if (driveUiState.isLoggedIn) {
+                                    val ctx = LocalContext.current
+                                    Button(
+                                        onClick = {
+                                            driveViewModel.downloadBackup { success ->
+                                                if (success) {
+                                                    val prefs = ctx.getSharedPreferences("tivipro_session", Context.MODE_PRIVATE)
+                                                    val server = prefs.getString("server_url", "") ?: ""
+                                                    val user = prefs.getString("username", "") ?: ""
+                                                    val pass = prefs.getString("password", "") ?: ""
+                                                    val m3u = prefs.getString("m3u_url", "") ?: ""
+                                                    val playlists = com.tivipro.data.repository.DataRepositoryImpl.getInstance(ctx).getSavedPlaylists()
+
+                                                    if ((server.isNotBlank() && user.isNotBlank() && pass.isNotBlank()) || m3u.isNotBlank() || playlists.isNotEmpty()) {
+                                                        onLoginSuccess()
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4285F4))
+                                    ) {
+                                        Text("📥 RESTAURAR COPIA", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    }
+
+                                    TextButton(onClick = { driveViewModel.logout() }) {
+                                        Text("Desconectar cuenta de Google", color = StatusError, fontSize = 12.sp)
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = {
+                                            showDriveLoginDialog = true
+                                            driveViewModel.startDeviceCodeFlow()
+                                        },
+                                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4285F4))
+                                    ) {
+                                        Text("☁️ VINCULAR CUENTA DE GOOGLE", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    }
                                 }
                             }
                         } else if (uiState.selectedTab == LoginTab.M3U) {

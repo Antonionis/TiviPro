@@ -166,19 +166,21 @@ object UpdateManager {
             10
         }
 
-        val localV19Changelog = "🚀 TiviPro v$currentVersionName - Novedades y Mejoras Principales\n\n" +
-                "📺 TV en Directo y Previsualización 16:9:\n" +
-                "• Mini-Reproductor de TV en tiempo real con proporción 16:9 ajustada y tamaño compacto.\n" +
-                "• Previsualización silenciosa en la guía EPG: 1º Toque/OK en un canal activa la minipantalla; 2º Toque abre a pantalla completa.\n" +
-                "• La emisión del canal se mantiene fija mientras navegas libremente por la lista y la guía EPG de otros canales.\n\n" +
-                "🎬 Fondo Cinematográfico TMDB Completo:\n" +
-                "• Fondo de imagen Fanart/Backdrop a pantalla completa sin cortes en Fichas de Películas y Series.\n" +
-                "• Fusión con doble gradiente horizontal y vertical para máxima legibilidad y estética profesional.\n" +
-                "• Espaciado generoso entre el logotipo PNG y los datos técnicos (Año, Género, Clasificación, Rating).\n" +
-                "• Muestra automáticamente el título formateado en texto en caso de no existir logotipo.\n\n" +
-                "👥 Reparto Principal y Encuadre Facial de Actores:\n" +
-                "• Reencuadre y alineación superior (TopCenter) en las fotografías de actores para evitar cortes de cabeza.\n" +
-                "• Nuevo botón 'REPARTO' en Series con vista completa de actores, roles y tarjetas de reparto."
+        val localV22Changelog = "🚀 TiviPro v$currentVersionName - Novedades y Mejoras Principales\n\n" +
+                "📺 Mejora en Televisión en Directo:\n" +
+                "• Reutilización de ExoPlayer/Media3 entre la ventana pequeña y la pantalla completa.\n" +
+                "• Transición fluida al salir de pantalla completa: la emisión continúa sin cortes ni recargas en la vista previa.\n" +
+                "• Restauración automática del foco del mando a distancia (D-Pad) al volver a la lista de canales.\n" +
+                "• Liberación completa de recursos al salir de la sección de TV sin audio en segundo plano.\n\n" +
+                "🎭 Búsqueda Avanzada por Actores en Cine y Series:\n" +
+                "• Los buscadores de Películas y Series ahora encuentran títulos por el nombre real de los actores del reparto (ej: «Tom Hanks» o «Penélope Cruz»).\n" +
+                "• Búsqueda insensible a acentos y orden de palabras con etiquetado claro «con <Actor>».\n" +
+                "• Índice local persistente de reparto para resultados instantáneos en sesiones siguientes.\n\n" +
+                "☁️ Servicios Online y Google Drive:\n" +
+                "• Copia de seguridad y restauración en la nube de tus ajustes, favoritos y categorías.\n" +
+                "• Enlace táctil interactivo directo para vincular en navegador web.\n\n" +
+                "⚙️ Rediseño de Ajustes y Trakt.tv:\n" +
+                "• Botón único de vinculación con Trakt.tv con QR y enlace directo para navegador web."
 
         val client = NetworkModule.getOkHttpClient()
 
@@ -204,7 +206,7 @@ object UpdateManager {
                             versionCode = currentVersionCode,
                             versionName = currentVersionName,
                             apkUrl = "",
-                            changelog = localV19Changelog
+                            changelog = localV22Changelog
                         )
                     }
 
@@ -243,7 +245,7 @@ object UpdateManager {
                             versionCode = currentVersionCode,
                             versionName = currentVersionName,
                             apkUrl = "",
-                            changelog = localV19Changelog
+                            changelog = localV22Changelog
                         )
                     }
 
@@ -265,7 +267,7 @@ object UpdateManager {
             currentVersionCode,
             currentVersionName,
             "",
-            localV19Changelog
+            localV22Changelog
         )
     }
 

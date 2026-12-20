@@ -13,7 +13,8 @@ import kotlinx.coroutines.launch
 enum class LoginTab {
     XTREAM,
     M3U,
-    QR
+    QR,
+    DRIVE
 }
 
 data class AuthUiState(
@@ -166,42 +167,14 @@ class AuthViewModel(
             try {
                 repository.clearSession()
                 _uiState.value = _uiState.value.copy(
+                    serverUrl = "",
                     username = "",
                     password = "",
+                    m3uUrl = "",
                     authResponse = null,
                     successMessage = "Sesión cerrada."
                 )
             } catch (_: Exception) {}
-        }
-    }
-
-    fun importBackup(onSuccess: () -> Unit = {}) {
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null, successMessage = null)
-            val success = repository.importLocalBackup()
-            if (success) {
-                val acc = repository.activeXtreamAccount.value
-                val user = acc?.username ?: ""
-                val pass = acc?.password ?: ""
-                if (user.isNotBlank() && pass.isNotBlank()) {
-                    _uiState.value = _uiState.value.copy(
-                        username = user,
-                        password = pass,
-                        isLoading = false
-                    )
-                    connectXtream(onSuccess)
-                } else {
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        successMessage = "Ajustes importados correctamente."
-                    )
-                }
-            } else {
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    errorMessage = "No se encontró copia local para restaurar."
-                )
-            }
         }
     }
 }

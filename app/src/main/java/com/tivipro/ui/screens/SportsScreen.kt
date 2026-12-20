@@ -47,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -86,10 +87,82 @@ fun SportsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val isPremium by viewModel.repository.isPremium.collectAsState()
 
     var alertedEventIds by remember { mutableStateOf(com.tivipro.data.network.TelegramAlertManager.getAlertedEventIds(context)) }
+    var pendingEventIds by remember { mutableStateOf(com.tivipro.data.network.TelegramAlertManager.getPendingEventIds(context)) }
+    var busyEventIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var alertFeedbackMessage by remember { mutableStateOf<String?>(null) }
+    var alertFeedbackIsError by remember { mutableStateOf(false) }
     var showTelegramSetupDialog by remember { mutableStateOf(false) }
+
+    fun refreshAlertState() {
+        alertedEventIds = com.tivipro.data.network.TelegramAlertManager.getAlertedEventIds(context)
+        pendingEventIds = com.tivipro.data.network.TelegramAlertManager.getPendingEventIds(context)
+    }
+
+    fun handleToggleAlert(event: SportsEvent) {
+        if (!isPremium) {
+            val msg = "Las alertas automáticas por Telegram están disponibles exclusivamente en la versión Premium."
+            alertFeedbackMessage = msg
+            alertFeedbackIsError = true
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!com.tivipro.data.network.TelegramAlertManager.isConfigured(context)) {
+            showTelegramSetupDialog = true
+            return
+        }
+        if (busyEventIds.contains(event.id)) return
+
+        val wasAlerted = alertedEventIds.contains(event.id)
+        busyEventIds = busyEventIds + event.id
+        coroutineScope.launch {
+            try {
+                if (wasAlerted) {
+                    val result = com.tivipro.data.network.ServerAlertManager.cancelAlert(context, event.id)
+                    refreshAlertState()
+                    when (result) {
+                        is com.tivipro.data.network.ServerAlertResult.Cancelled -> {
+                            val msg = "🔕 Alerta cancelada para: ${event.title}"
+                            alertFeedbackMessage = msg
+                            alertFeedbackIsError = false
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                        is com.tivipro.data.network.ServerAlertResult.Error -> {
+                            val msg = "Error al cancelar alerta: ${result.message}"
+                            alertFeedbackMessage = msg
+                            alertFeedbackIsError = true
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                        else -> Unit
+                    }
+                } else {
+                    val leadMins = com.tivipro.data.network.TelegramAlertManager.getLeadTimeMinutes(context)
+                    val result = com.tivipro.data.network.ServerAlertManager.registerAlert(context, event)
+                    refreshAlertState()
+                    when (result) {
+                        is com.tivipro.data.network.ServerAlertResult.Registered -> {
+                            val msg = "🔔 Alerta registrada en el servidor ($leadMins min antes) para: ${event.title}"
+                            alertFeedbackMessage = msg
+                            alertFeedbackIsError = false
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                        is com.tivipro.data.network.ServerAlertResult.Error -> {
+                            val msg = "⚠️ No se pudo registrar (${result.message}). Queda pendiente para reintentar."
+                            alertFeedbackMessage = msg
+                            alertFeedbackIsError = true
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                        else -> Unit
+                    }
+                }
+            } finally {
+                busyEventIds = busyEventIds - event.id
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         val status = DeviceManager.verificarDispositivo(context)
@@ -97,16 +170,30 @@ fun SportsScreen(
         viewModel.loadSportsEvents()
     }
 
-    if (showTelegramSetupDialog) {
-        TelegramSetupDialog(
-            onDismiss = { showTelegramSetupDialog = false }
-        )
+    LaunchedEffect(uiState.allEvents) {
+        if (uiState.allEvents.isNotEmpty() && com.tivipro.data.network.TelegramAlertManager.isConfigured(context)) {
+            val syncResult = com.tivipro.data.network.ServerAlertManager.syncAlerts(context, uiState.allEvents)
+            refreshAlertState()
+            if (!syncResult.ok && !syncResult.errorMessage.isNullOrBlank()) {
+                alertFeedbackMessage = "Error sincronizando alertas: ${syncResult.errorMessage}"
+                alertFeedbackIsError = true
+            }
+        }
     }
 
-    LaunchedEffect(uiState.filteredEvents) {
-        if (uiState.filteredEvents.isNotEmpty()) {
-            com.tivipro.data.network.TelegramAlertManager.checkAndTriggerPendingAlerts(context, uiState.filteredEvents)
+    LaunchedEffect(isPremium) {
+        if (!isPremium && uiState.selectedDateTab != "Hoy") {
+            viewModel.selectDateTab("Hoy")
         }
+    }
+
+    if (showTelegramSetupDialog) {
+        TelegramSetupDialog(
+            onDismiss = {
+                showTelegramSetupDialog = false
+                refreshAlertState()
+            }
+        )
     }
 
     BoxWithConstraints(
@@ -124,10 +211,17 @@ fun SportsScreen(
                             "Pasado Mañana" -> viewModel.selectDateTab("Mañana")
                         }
                         true
-                    } else if (isRight && isPremium) {
-                        when (uiState.selectedDateTab) {
-                            "Hoy" -> viewModel.selectDateTab("Mañana")
-                            "Mañana" -> viewModel.selectDateTab("Pasado Mañana")
+                    } else if (isRight) {
+                        if (isPremium) {
+                            when (uiState.selectedDateTab) {
+                                "Hoy" -> viewModel.selectDateTab("Mañana")
+                                "Mañana" -> viewModel.selectDateTab("Pasado Mañana")
+                            }
+                        } else {
+                            val msg = "La programación de los próximos 3 días está disponible exclusivamente en la versión Premium."
+                            alertFeedbackMessage = msg
+                            alertFeedbackIsError = true
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
                         }
                         true
                     } else false
@@ -261,6 +355,25 @@ fun SportsScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            alertFeedbackMessage?.let { msg ->
+                Surface(
+                    color = if (alertFeedbackIsError) Color(0xFF3A1C1C) else Color(0xFF0C2B1D),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, if (alertFeedbackIsError) Color(0xFFFF5252) else StatusSuccess),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                ) {
+                    Text(
+                        text = msg,
+                        color = if (alertFeedbackIsError) Color(0xFFFF8A80) else StatusSuccess,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
             // EVENTS LIST (With Auto-Scroll to Live Event)
             if (uiState.isLoading) {
                 Box(
@@ -328,32 +441,22 @@ fun SportsScreen(
                 ) {
                     itemsIndexed(uiState.filteredEvents, key = { index, e -> "${e.id}_$index" }) { index, event ->
                         val isAlerted = alertedEventIds.contains(event.id)
+                        val isPending = pendingEventIds.contains(event.id)
+                        val isBusy = busyEventIds.contains(event.id)
                         SportsEventCard(
                             event = event,
                             isAlerted = isAlerted,
+                            isPending = isPending,
+                            isBusy = isBusy,
                             onEventCardClick = {
                                 if (event.isLive && event.streamUrl.isNotBlank()) {
                                     onEventPlay(event)
                                 } else {
-                                    if (!com.tivipro.data.network.TelegramAlertManager.isConfigured(context)) {
-                                        showTelegramSetupDialog = true
-                                    } else {
-                                        val newAlertState = com.tivipro.data.network.TelegramAlertManager.toggleEventAlert(context, event)
-                                        alertedEventIds = com.tivipro.data.network.TelegramAlertManager.getAlertedEventIds(context)
-                                        val msg = if (newAlertState) "🔔 Alerta programada en Telegram (10 min antes) para: ${event.title}" else "🔕 Alerta de Telegram cancelada para: ${event.title}"
-                                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
-                                    }
+                                    handleToggleAlert(event)
                                 }
                             },
                             onToggleAlert = {
-                                if (!com.tivipro.data.network.TelegramAlertManager.isConfigured(context)) {
-                                    showTelegramSetupDialog = true
-                                } else {
-                                    val newAlertState = com.tivipro.data.network.TelegramAlertManager.toggleEventAlert(context, event)
-                                    alertedEventIds = com.tivipro.data.network.TelegramAlertManager.getAlertedEventIds(context)
-                                    val msg = if (newAlertState) "🔔 Alerta programada en Telegram (10 min antes) para: ${event.title}" else "🔕 Alerta de Telegram cancelada para: ${event.title}"
-                                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
-                                }
+                                handleToggleAlert(event)
                             },
                             modifier = if (index == liveIndex) Modifier.focusRequester(liveFocusRequester) else Modifier
                         )
@@ -368,6 +471,8 @@ fun SportsScreen(
 fun SportsEventCard(
     event: SportsEvent,
     isAlerted: Boolean = false,
+    isPending: Boolean = false,
+    isBusy: Boolean = false,
     onEventCardClick: () -> Unit = {},
     onToggleAlert: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -457,13 +562,28 @@ fun SportsEventCard(
                         )
                     }
 
-                    // Focusable Alarm Bell Button (10 min Telegram alert)
+                    // Focusable Alarm Bell Button (server-sent Telegram alert)
+                    val bellContainerColor = when {
+                        isPending -> Color(0xFF3E1E14)
+                        isAlerted -> Color(0xFF3B2810)
+                        else -> Color(0xFF1E1E2C)
+                    }
+                    val bellTint = when {
+                        isPending -> Color(0xFFFFAB40)
+                        isAlerted -> OrangeGlow
+                        else -> TextMuted
+                    }
+                    val bellLabel = when {
+                        isBusy -> "..."
+                        isPending -> "⏳ PENDIENTE"
+                        isAlerted -> "🔔 ACTIVA"
+                        else -> "🔔 ALERTA"
+                    }
                     FocusableCard(
                         onClick = onToggleAlert,
                         shape = RoundedCornerShape(5.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (isAlerted) Color(0xFF3B2810) else Color(0xFF1E1E2C)
-                        )
+                        colors = CardDefaults.cardColors(containerColor = bellContainerColor),
+                        unfocusedBorder = if (isPending) BorderStroke(1.dp, Color(0xFFFFAB40)) else null
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -473,14 +593,14 @@ fun SportsEventCard(
                             Icon(
                                 imageVector = if (isAlerted) Icons.Rounded.NotificationsActive else Icons.Rounded.Notifications,
                                 contentDescription = "Alerta Telegram",
-                                tint = if (isAlerted) OrangeGlow else TextMuted,
+                                tint = bellTint,
                                 modifier = Modifier.size(12.dp)
                             )
                             Text(
-                                text = if (isAlerted) "🔔 ACTIVA" else "🔔 ALERTA",
+                                text = bellLabel,
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isAlerted) OrangeGlow else TextMuted
+                                color = bellTint
                             )
                         }
                     }
@@ -598,30 +718,22 @@ fun TelegramSetupDialog(
     val qrCodeUrl = remember(webTelegramUrl) { com.tivipro.ui.components.QrCodeGenerator.getQrCodeUrl(webTelegramUrl) }
 
     LaunchedEffect(Unit) {
+        val initialPolledUser = try { DeviceManager.pollTelegramCredentials(context) ?: "" } catch (_: Exception) { "" }
         while (isActive) {
             delay(2000)
             try {
                 val polledUser = DeviceManager.pollTelegramCredentials(context)
-                if (!polledUser.isNullOrBlank() && polledUser != lastTestedUser) {
+                if (!polledUser.isNullOrBlank() && polledUser != initialPolledUser && polledUser != lastTestedUser) {
                     lastTestedUser = polledUser
                     telegramUser = polledUser
                     statusMsg = "✅ ¡Nuevos datos recibidos desde la web! Conectando..."
 
-                    // Guardar la configuración recibida
+                    // Guardar la configuración recibida (el servidor envía los avisos por Telegram)
                     com.tivipro.data.network.TelegramAlertManager.saveTelegramConfig(context, polledUser)
-
-                    val (ok, details) = com.tivipro.data.network.TelegramAlertManager.sendTestMessageDetailed(context, polledUser)
-                    if (ok) {
-                        statusMsg = "✅ ¡Vinculado con éxito a $polledUser!"
-                        delay(1500)
-                        onDismiss()
-                        break
-                    } else {
-                        statusMsg = "⚠️ Guardado como $polledUser. Recuerda pulsar INICIAR en @tivipro_bot"
-                        delay(3000)
-                        onDismiss()
-                        break
-                    }
+                    statusMsg = "✅ ¡Vinculado con éxito a $polledUser! Recuerda pulsar INICIAR en @tivipro_bot"
+                    delay(1500)
+                    onDismiss()
+                    break
                 }
             } catch (_: Exception) {}
         }

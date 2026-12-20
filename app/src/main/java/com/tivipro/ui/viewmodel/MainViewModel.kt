@@ -1,7 +1,6 @@
 ﻿package com.tivipro.ui.viewmodel
 
 import android.content.Context
-import android.net.Uri
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -311,46 +310,6 @@ class MainViewModel(
             } catch (_: Exception) {}
             _isReloading.value = false
             onReloadComplete?.invoke()
-        }
-    }
-
-    fun startPeriodicTelegramAlertChecker(context: Context) {
-        viewModelScope.launch(Dispatchers.IO) {
-            while (isActive) {
-                try {
-                    val events = repository.getSportsEvents()
-                    if (events.isNotEmpty()) {
-                        com.tivipro.data.network.TelegramAlertManager.checkAndTriggerPendingAlerts(context, events)
-                    }
-                } catch (_: Exception) {}
-                delay(60000)
-            }
-        }
-    }
-
-    fun exportBackupToUri(context: Context, uri: Uri): Boolean {
-        return try {
-            val jsonStr = repository.exportBackupToJson()
-            context.contentResolver.openOutputStream(uri)?.use { os ->
-                os.write(jsonStr.toByteArray(Charsets.UTF_8))
-                os.flush()
-            }
-            true
-        } catch (e: Exception) {
-            e.printStackTrace()
-            false
-        }
-    }
-
-    fun importBackupFromUri(context: Context, uri: Uri): Boolean {
-        return try {
-            val jsonStr = context.contentResolver.openInputStream(uri)?.use { isStream ->
-                isStream.bufferedReader(Charsets.UTF_8).readText()
-            } ?: ""
-            repository.importBackupFromJson(jsonStr)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            false
         }
     }
 }

@@ -268,7 +268,7 @@ data class TraktScrobblePayload(
     @field:Json(name = "show") val show: TraktShow? = null,
     @field:Json(name = "episode") val episode: TraktEpisode? = null,
     @field:Json(name = "progress") val progress: Float,
-    @field:Json(name = "app_version") val appVersion: String = "2.1",
+    @field:Json(name = "app_version") val appVersion: String = "2.2",
     @field:Json(name = "app_date") val appDate: String = "2026-03-31"
 )
 

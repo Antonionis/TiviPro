@@ -2,8 +2,6 @@ package com.tivipro.data.gdrive
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.net.Uri
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.tivipro.BuildConfig
@@ -45,7 +43,11 @@ class DriveAuthManager(private val context: Context) {
     fun getAccessToken(): String? = prefs.getString(KEY_ACCESS_TOKEN, null)
     fun getRefreshToken(): String? = prefs.getString(KEY_REFRESH_TOKEN, null)
 
-    fun isLoggedIn(): Boolean = !getAccessToken().isNullOrBlank()
+    fun isLoggedIn(): Boolean {
+        val token = getAccessToken()
+        val refreshToken = getRefreshToken()
+        return !token.isNullOrBlank() || !refreshToken.isNullOrBlank()
+    }
 
     fun clearTokens() {
         prefs.edit()
@@ -55,19 +57,30 @@ class DriveAuthManager(private val context: Context) {
             .apply()
     }
 
+    private fun checkCredentials(): String? {
+        if (CLIENT_ID.isBlank() || CLIENT_SECRET.isBlank()) {
+            return "Falta configurar GOOGLE_DRIVE_CLIENT_ID y GOOGLE_DRIVE_CLIENT_SECRET en local.properties (consulte DRIVE.md)."
+        }
+        return null
+    }
+
     suspend fun requestDeviceCode(): DriveResult<GoogleDeviceCodeResponse> = withContext(Dispatchers.IO) {
+        checkCredentials()?.let { return@withContext DriveResult.Error(message = it) }
         try {
             val res = DriveNetworkModule.authApiService.requestDeviceCode(
                 clientId = CLIENT_ID,
-                scope = "https://www.googleapis.com/auth/drive.file"
+                scope = SCOPE_DRIVE_FILE
             )
             if (res.isSuccessful && res.body() != null) {
                 DriveResult.Success(res.body()!!)
             } else {
-                DriveResult.Error(message = "Error al solicitar código de dispositivo Google (${res.code()})")
+                val err = res.errorBody()?.string()?.ifBlank { null } ?: "Error HTTP ${res.code()}"
+                android.util.Log.e("DriveAuth", "requestDeviceCode failed: ${res.code()} - $err")
+                DriveResult.Error(code = res.code(), message = "Error al solicitar código de Google: $err")
             }
         } catch (e: Exception) {
-            DriveResult.Error(message = e.localizedMessage ?: "Excepción de red Google Drive")
+            android.util.Log.e("DriveAuth", "requestDeviceCode exception: ${e.message}")
+            DriveResult.Error(message = e.localizedMessage ?: "Excepción de red Google Drive: ${e.message}")
         }
     }
 
@@ -100,41 +113,21 @@ class DriveAuthManager(private val context: Context) {
                         return@withContext DriveResult.Error(message = "Autorización denegada por el usuario.")
                     } else if (errBody.contains("expired_token")) {
                         return@withContext DriveResult.Error(message = "El código ha caducado. Vuelve a intentarlo.")
+                    } else if (errBody.isNotBlank()) {
+                        android.util.Log.e("DriveAuth", "pollDeviceToken error: $errBody")
+                        return@withContext DriveResult.Error(message = "Error de autenticación Google: $errBody")
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                android.util.Log.e("DriveAuth", "Poll error: ${e.message}")
+            }
             delay(intervalMs)
         }
         return@withContext DriveResult.Error(message = "Tiempo de espera agotado para la vinculación con Google Drive.")
     }
 
-    suspend fun handleOAuthRedirect(uri: Uri): DriveResult<GoogleTokenResponse> = withContext(Dispatchers.IO) {
-        val code = uri.getQueryParameter("code")
-        if (code.isNullOrBlank()) {
-            val error = uri.getQueryParameter("error") ?: return@withContext DriveResult.Error(message = "Ignorado")
-            return@withContext DriveResult.Error(message = error)
-        }
-
-        try {
-            val res = DriveNetworkModule.authApiService.exchangeToken(
-                clientId = CLIENT_ID,
-                clientSecret = CLIENT_SECRET,
-                code = code,
-                redirectUri = REDIRECT_URI
-            )
-            if (res.isSuccessful && res.body() != null) {
-                val tokenResp = res.body()!!
-                saveTokenResponse(tokenResp)
-                DriveResult.Success(tokenResp)
-            } else {
-                DriveResult.Error(code = res.code(), message = "Error al canjear token de Google (${res.code()})")
-            }
-        } catch (e: Exception) {
-            DriveResult.Error(message = e.localizedMessage ?: "Excepción al conectar con Google: ${e.message}")
-        }
-    }
-
     suspend fun getValidAccessToken(): String? = withContext(Dispatchers.IO) {
+        if (checkCredentials() != null) return@withContext null
         val token = getAccessToken()
         val expiresAt = prefs.getLong(KEY_EXPIRES_AT, 0L)
         val now = System.currentTimeMillis() / 1000L
@@ -154,8 +147,13 @@ class DriveAuthManager(private val context: Context) {
                 if (res.isSuccessful && res.body() != null) {
                     saveTokenResponse(res.body()!!)
                     return@withContext res.body()!!.accessToken
+                } else {
+                    val err = res.errorBody()?.string() ?: ""
+                    android.util.Log.e("DriveAuth", "Refresh token failed: ${res.code()} - $err")
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                android.util.Log.e("DriveAuth", "Refresh token exception: ${e.message}")
+            }
         }
         return@withContext null
     }
@@ -163,7 +161,7 @@ class DriveAuthManager(private val context: Context) {
     companion object {
         val CLIENT_ID = BuildConfig.GOOGLE_DRIVE_CLIENT_ID
         val CLIENT_SECRET = BuildConfig.GOOGLE_DRIVE_CLIENT_SECRET
-        const val REDIRECT_URI = "tivipro://auth/google"
+        const val SCOPE_DRIVE_FILE = "https://www.googleapis.com/auth/drive.file"
 
         private const val KEY_ACCESS_TOKEN = "gdrive_access_token"
         private const val KEY_REFRESH_TOKEN = "gdrive_refresh_token"

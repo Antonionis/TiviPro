@@ -123,6 +123,7 @@ fun LiveTvScreen(
     viewModel: LiveTvViewModel,
     onChannelPlay: (LiveChannel) -> Unit,
     onBackClick: () -> Unit,
+    isFullScreenActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -132,36 +133,30 @@ fun LiveTvScreen(
     val epgFocusRequester = remember { FocusRequester() }
 
     val context = LocalContext.current
-    val repository = remember(context) {
-        com.tivipro.data.repository.DataRepositoryImpl.getInstance(context)
-    }
+    val liveTvPlayer = viewModel.getOrCreatePlayer(context)
 
-    val previewExoPlayer = remember(context) {
-        val playerOkHttpClient = repository.getPlayerOkHttpClient()
-        val okHttpDataSourceFactory = OkHttpDataSource.Factory(playerOkHttpClient)
-            .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
-        val mediaSourceFactory = DefaultMediaSourceFactory(okHttpDataSourceFactory)
-
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(mediaSourceFactory)
-            .build().apply {
-                volume = 1.0f
-                playWhenReady = true
-            }
-    }
-
-    DisposableEffect(previewExoPlayer) {
+    DisposableEffect(Unit) {
         onDispose {
+            viewModel.releasePlayer()
+        }
+    }
+
+    LaunchedEffect(isFullScreenActive) {
+        if (!isFullScreenActive) {
             try {
-                previewExoPlayer.stop()
-                previewExoPlayer.release()
+                selectedChannelFocusRequester.requestFocus()
             } catch (_: Exception) {}
         }
     }
 
-    var activePlayingChannel by remember { mutableStateOf<LiveChannel?>(uiState.selectedChannel) }
+    var activePlayingChannel by remember { mutableStateOf<LiveChannel?>(null) }
+    var hasInitializedPreview by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.selectedChannel) {
+        if (!hasInitializedPreview) {
+            hasInitializedPreview = true
+            return@LaunchedEffect
+        }
         if (uiState.selectedChannel != null && activePlayingChannel?.id != uiState.selectedChannel?.id) {
             activePlayingChannel = uiState.selectedChannel
         }
@@ -170,17 +165,20 @@ fun LiveTvScreen(
     LaunchedEffect(activePlayingChannel?.streamUrl) {
         val streamUrl = activePlayingChannel?.streamUrl
         if (!streamUrl.isNullOrBlank()) {
-            try {
-                previewExoPlayer.stop()
-                previewExoPlayer.clearMediaItems()
-                previewExoPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
-                previewExoPlayer.prepare()
-                previewExoPlayer.play()
-            } catch (_: Exception) {}
+            val currentUri = liveTvPlayer.currentMediaItem?.localConfiguration?.uri?.toString()
+            if (currentUri != streamUrl || liveTvPlayer.playbackState == Player.STATE_IDLE || liveTvPlayer.playbackState == Player.STATE_ENDED) {
+                try {
+                    liveTvPlayer.stop()
+                    liveTvPlayer.clearMediaItems()
+                    liveTvPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
+                    liveTvPlayer.prepare()
+                    liveTvPlayer.play()
+                } catch (_: Exception) {}
+            }
         } else {
             try {
-                previewExoPlayer.stop()
-                previewExoPlayer.clearMediaItems()
+                liveTvPlayer.stop()
+                liveTvPlayer.clearMediaItems()
             } catch (_: Exception) {}
         }
     }
@@ -575,11 +573,6 @@ fun LiveTvScreen(
                                     onSelect = { viewModel.selectChannel(channel) },
                                     onPlay = {
                                         if (activePlayingChannel?.id == channel.id) {
-                                            try {
-                                                previewExoPlayer.stop()
-                                                previewExoPlayer.clearMediaItems()
-                                                previewExoPlayer.volume = 0f
-                                            } catch (_: Exception) {}
                                             onChannelPlay(channel)
                                         } else {
                                             activePlayingChannel = channel
@@ -661,128 +654,57 @@ fun LiveTvScreen(
                         val channel = uiState.selectedChannel
 
                         if (channel != null) {
-                            if (isMobile) {
-                                // Mobile Layout: Channel Logo & Name on the Left, Preview Box on the Right
+                            // Header Row: Channel Logo & Name on Left, Preview Video Box on Right
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = if (isCompactHeight) 4.dp else 6.dp)
+                            ) {
+                                // Channel Logo & Name (Left side)
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = if (isCompactHeight) 4.dp else 6.dp)
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
                                 ) {
-                                    // Channel Logo & Name (Left side)
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(end = 6.dp)
-                                    ) {
-                                        if (!channel.iconUrl.isNullOrBlank()) {
-                                            AsyncImage(
-                                                model = channel.iconUrl,
-                                                contentDescription = channel.name,
-                                                contentScale = ContentScale.Fit,
-                                                modifier = Modifier
-                                                    .size(if (isCompactHeight) 28.dp else 34.dp)
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(SurfaceDarkCard)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                        }
-                                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                                            Text(
-                                                text = channel.name,
-                                                fontSize = if (isCompactHeight) 12.sp else 14.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = "Canal ${channel.channelNumber ?: ""}",
-                                                fontSize = 10.sp,
-                                                color = OrangeGlow
-                                            )
-                                        }
+                                    if (!channel.iconUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = channel.iconUrl,
+                                            contentDescription = channel.name,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .size(if (isCompactHeight) 28.dp else 36.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(SurfaceDarkCard)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
                                     }
-
-                                    // Channel Live Preview Video Box (Right side)
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(if (isCompactHeight) 1.1f else 1.3f)
-                                            .aspectRatio(16f / 9f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color.Black)
-                                            .border(1.dp, Color(0xFF2E2E40), RoundedCornerShape(10.dp))
-                                            .clickable {
-                                                activePlayingChannel?.let { playingCh ->
-                                                    onChannelPlay(playingCh)
-                                                }
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (activePlayingChannel != null) {
-                                            AndroidView(
-                                                factory = { ctx ->
-                                                    PlayerView(ctx).apply {
-                                                        useController = false
-                                                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                                        player = previewExoPlayer
-                                                    }
-                                                },
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-
-                                            // Overlay Prompt at Bottom of Preview
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .align(Alignment.BottomCenter)
-                                                    .background(
-                                                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                                                            colors = listOf(Color.Transparent, Color(0xDD000000))
-                                                        )
-                                                    )
-                                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                                            ) {
-                                                Text(
-                                                    text = "Pulsa OK para 🖥️",
-                                                    color = Color.White.copy(alpha = 0.9f),
-                                                    fontSize = 8.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.align(Alignment.Center),
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        } else {
-                                            Column(
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Tv,
-                                                    contentDescription = null,
-                                                    tint = TextMuted,
-                                                    modifier = Modifier.size(if (isCompactHeight) 18.dp else 24.dp)
-                                                )
-                                                Text(
-                                                    text = "Pulsa OK en un canal",
-                                                    color = TextMuted,
-                                                    fontSize = if (isCompactHeight) 8.5.sp else 10.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
+                                    Column(modifier = Modifier.weight(1f, fill = false)) {
+                                        Text(
+                                            text = channel.name,
+                                            fontSize = if (isCompactHeight) 13.sp else 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "Canal ${channel.channelNumber ?: ""}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = OrangeGlow
+                                        )
                                     }
                                 }
-                            } else {
-                                // Original / TV Layout: Centered Preview Box on top, Logo & Name below
+
+                                // Channel Live Preview Video Box (Right side)
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(if (isCompactHeight) 0.52f else 0.62f)
+                                        .weight(if (isCompactHeight) 1.1f else 1.2f)
                                         .aspectRatio(16f / 9f)
-                                        .align(Alignment.CenterHorizontally)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(Color.Black)
                                         .border(1.dp, Color(0xFF2E2E40), RoundedCornerShape(10.dp))
@@ -799,8 +721,11 @@ fun LiveTvScreen(
                                                 PlayerView(ctx).apply {
                                                     useController = false
                                                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                                    player = previewExoPlayer
+                                                    player = if (isFullScreenActive) null else liveTvPlayer
                                                 }
+                                            },
+                                            update = { playerView ->
+                                                playerView.player = if (isFullScreenActive) null else liveTvPlayer
                                             },
                                             modifier = Modifier.fillMaxSize()
                                         )
@@ -815,73 +740,34 @@ fun LiveTvScreen(
                                                         colors = listOf(Color.Transparent, Color(0xDD000000))
                                                     )
                                                 )
-                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                .padding(horizontal = 4.dp, vertical = 2.dp)
                                         ) {
                                             Text(
-                                                text = "Pulsa OK de nuevo para pantalla completa",
+                                                text = "Pulsa OK para 🖥️",
                                                 color = Color.White.copy(alpha = 0.9f),
-                                                fontSize = 9.5.sp,
+                                                fontSize = 8.5.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.align(Alignment.Center)
+                                                modifier = Modifier.align(Alignment.Center),
+                                                maxLines = 1
                                             )
                                         }
                                     } else {
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Tv,
                                                 contentDescription = null,
                                                 tint = TextMuted,
-                                                modifier = Modifier.size(28.dp)
+                                                modifier = Modifier.size(if (isCompactHeight) 18.dp else 24.dp)
                                             )
                                             Text(
-                                                text = "Pulsa OK en un canal para previsualizar",
+                                                text = "Pulsa OK en un canal",
                                                 color = TextMuted,
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                // 2. Channel Header inside EPG panel
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = if (isCompactHeight) 2.dp else 6.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (!channel.iconUrl.isNullOrBlank()) {
-                                            AsyncImage(
-                                                model = channel.iconUrl,
-                                                contentDescription = channel.name,
-                                                contentScale = ContentScale.Fit,
-                                                modifier = Modifier
-                                                    .size(if (isCompactHeight) 24.dp else 30.dp)
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(SurfaceDarkCard)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                        }
-                                        Column {
-                                            Text(
-                                                text = channel.name,
-                                                fontSize = if (isCompactHeight) 13.sp else 15.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = "Canal ${channel.channelNumber ?: ""}",
-                                                fontSize = 10.sp,
-                                                color = OrangeGlow
+                                                fontSize = if (isCompactHeight) 8.5.sp else 10.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1
                                             )
                                         }
                                     }

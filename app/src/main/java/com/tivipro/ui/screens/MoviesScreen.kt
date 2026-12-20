@@ -110,42 +110,92 @@ fun MoviesScreen(
     val uiState by viewModel.uiState.collectAsState()
     val watchedSet by viewModel.repository.watchedItemIdsFlow.collectAsState()
     var searchQuery by remember { mutableStateOf("") }
-    var debouncedQuery by remember { mutableStateOf("") }
     var hideWatched by remember { mutableStateOf(false) }
     var filteredMovies by remember { mutableStateOf(uiState.vodMovies) }
 
-    LaunchedEffect(searchQuery) {
-        if (searchQuery.isBlank()) {
-            debouncedQuery = ""
-        } else {
-            kotlinx.coroutines.delay(200L)
-            debouncedQuery = searchQuery
-        }
-    }
+    var matchedActorMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
-    LaunchedEffect(uiState.vodMovies, debouncedQuery, hideWatched, watchedSet) {
-        val query = debouncedQuery.trim()
+    // Step 1: Instant Local Search (runs in < 1ms on every single keypress as you type)
+    LaunchedEffect(uiState.vodMovies, searchQuery, hideWatched, watchedSet) {
+        val query = searchQuery.trim()
         val allMovies = uiState.vodMovies
 
         if (query.isBlank() && !hideWatched) {
             filteredMovies = allMovies
+            matchedActorMap = emptyMap()
             return@LaunchedEffect
         }
 
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val result = allMovies.filter { movie ->
-                val matchesQuery = query.isBlank() || movie.name.contains(query, ignoreCase = true)
-                if (!matchesQuery) return@filter false
+            val persistentIndex = viewModel.repository.getPersistentCastIndex()
 
-                if (hideWatched) {
-                    val isWatched = viewModel.isMovieWatched(movie)
-                    if (isWatched) return@filter false
+            val localMatchResults = com.tivipro.data.network.SearchNormalization.filterAndMatchMovies(
+                allMovies = allMovies,
+                query = query,
+                actorResults = emptyList(),
+                persistentIndex = persistentIndex,
+                repository = viewModel.repository
+            )
+
+            val localFilteredResults = localMatchResults.filter { match ->
+                if (hideWatched) !viewModel.isMovieWatched(match.movie) else true
+            }
+
+            val localMatchedActorMap = mutableMapOf<String, String>()
+            localFilteredResults.forEach { match ->
+                if (!match.isTitleMatch && !match.matchedActorName.isNullOrBlank()) {
+                    localMatchedActorMap[match.movie.id] = match.matchedActorName
                 }
-                true
             }
+
+            val localMoviesList = localFilteredResults.map { it.movie }
+
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                filteredMovies = result
+                matchedActorMap = localMatchedActorMap
+                filteredMovies = localMoviesList
             }
+        }
+    }
+
+    // Step 2: Async TMDB Person Search (debounced 250ms for background network credits query)
+    LaunchedEffect(uiState.vodMovies, searchQuery, hideWatched) {
+        val query = searchQuery.trim()
+        if (query.length < 3) return@LaunchedEffect
+
+        kotlinx.coroutines.delay(250L)
+
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val actorResults = com.tivipro.data.network.TmdbHelper.searchActorCredits(query)
+                if (actorResults.isNotEmpty()) {
+                    val persistentIndex = viewModel.repository.getPersistentCastIndex()
+                    val tmdbMatchResults = com.tivipro.data.network.SearchNormalization.filterAndMatchMovies(
+                        allMovies = uiState.vodMovies,
+                        query = query,
+                        actorResults = actorResults,
+                        persistentIndex = persistentIndex,
+                        repository = viewModel.repository
+                    )
+
+                    val tmdbFilteredResults = tmdbMatchResults.filter { match ->
+                        if (hideWatched) !viewModel.isMovieWatched(match.movie) else true
+                    }
+
+                    val tmdbMatchedActorMap = mutableMapOf<String, String>()
+                    tmdbFilteredResults.forEach { match ->
+                        if (!match.isTitleMatch && !match.matchedActorName.isNullOrBlank()) {
+                            tmdbMatchedActorMap[match.movie.id] = match.matchedActorName
+                        }
+                    }
+
+                    val tmdbMoviesList = tmdbFilteredResults.map { it.movie }
+
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        matchedActorMap = tmdbMatchedActorMap
+                        filteredMovies = tmdbMoviesList
+                    }
+                }
+            } catch (_: Exception) {}
         }
     }
 
@@ -351,7 +401,7 @@ fun MoviesScreen(
                                     interactionSource = remember { MutableInteractionSource() },
                                     placeholder = {
                                         Text(
-                                            text = "Buscar película...",
+                                            text = "Buscar película o actor...",
                                             fontSize = 10.5.sp,
                                             color = TextMuted,
                                             maxLines = 1
@@ -660,6 +710,7 @@ fun MoviesScreen(
                         MoviePosterCard(
                             movie = movie,
                             watchStatus = watchStatus,
+                            matchedActorBadge = matchedActorMap[movie.id],
                             onClick = {
                                 if (focusedMovieId == movie.id) {
                                     viewModel.selectMovie(movie)
@@ -763,6 +814,7 @@ fun StarRatingBar(
 fun MoviePosterCard(
     movie: VodMovie,
     watchStatus: com.tivipro.data.repository.WatchStatus = com.tivipro.data.repository.WatchStatus.NONE,
+    matchedActorBadge: String? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isRecentlyClosedDetail: Boolean = false
@@ -876,6 +928,37 @@ fun MoviePosterCard(
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Black
                     )
+                }
+            }
+
+            if (!matchedActorBadge.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color(0xF2000000))
+                            )
+                        )
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        color = Color(0xD9101020),
+                        shape = RoundedCornerShape(3.dp),
+                        border = androidx.compose.foundation.BorderStroke(0.5.dp, OrangePrimary)
+                    ) {
+                        Text(
+                            text = "con $matchedActorBadge",
+                            color = Color.White,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
+                        )
+                    }
                 }
             }
         }

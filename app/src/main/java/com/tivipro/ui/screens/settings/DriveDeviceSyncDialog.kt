@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -33,6 +36,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.tivipro.data.gdrive.GoogleDeviceCodeResponse
+import com.tivipro.ui.components.FocusableCard
 import com.tivipro.ui.components.QrCodeGenerator
 import com.tivipro.ui.theme.OrangeGlow
 import com.tivipro.ui.theme.TextMuted
@@ -50,8 +54,26 @@ fun DriveDeviceSyncDialog(
         }
     }
 
-    val activateUrl = deviceCodeInfo?.verificationUrl ?: "https://www.google.com/device"
+    val context = LocalContext.current
+    val rawVerificationUrl = deviceCodeInfo?.verificationUrl ?: "https://www.google.com/device"
+    val userCode = deviceCodeInfo?.userCode ?: ""
+    val activateUrl = if (userCode.isNotBlank()) {
+        if (rawVerificationUrl.contains("?")) "$rawVerificationUrl&user_code=$userCode" else "$rawVerificationUrl?user_code=$userCode"
+    } else {
+        rawVerificationUrl
+    }
     val qrCodeApiUrl = rememberQrUrl(activateUrl)
+
+    fun openActivationUrl() {
+        try {
+            val intent = android.content.Intent(
+                android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse(activateUrl)
+            )
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        } catch (_: Exception) {}
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -105,7 +127,7 @@ fun DriveDeviceSyncDialog(
                             color = Color(0xFF102A43),
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.5.dp, Color(0xFF4285F4)),
-                            modifier = Modifier.padding(vertical = 4.dp)
+                            modifier = Modifier.padding(vertical = 2.dp)
                         ) {
                             Text(
                                 text = "CÓDIGO: $userCode",
@@ -115,12 +137,39 @@ fun DriveDeviceSyncDialog(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                             )
                         }
+
+                        // Touchscreen / Focusable Clickable Link Button right below code
+                        FocusableCard(
+                            onClick = { openActivationUrl() },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF1565C0)),
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                    contentDescription = "Abrir enlace",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "🔗 Pulsar aquí para abrir enlace en navegador",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     } else {
                         CircularProgressIndicator(color = Color(0xFF4285F4), modifier = Modifier.size(24.dp))
                     }
 
                     Text(
-                        text = "1. Escanea el QR o entra en google.com/device desde tu móvil.",
+                        text = "1. Escanea el código QR o pulsa el enlace azul para autorizar.",
                         color = Color.White,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -128,7 +177,7 @@ fun DriveDeviceSyncDialog(
                     )
 
                     Text(
-                        text = "2. Introduce el código mostrado arriba para autorizar TiviPro en Google Drive.",
+                        text = "2. Pulsa Continuar en el navegador para autorizar TiviPro en Google Drive.",
                         color = TextMuted,
                         fontSize = 11.sp,
                         textAlign = TextAlign.Center

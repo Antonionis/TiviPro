@@ -79,7 +79,12 @@ fun TiviProApp(
                     vodViewModel.loadData()
                     sportsViewModel.loadSportsEvents()
                 }
-                mainViewModel.startPeriodicTelegramAlertChecker(activityContext)
+                if (com.tivipro.data.network.TelegramAlertManager.isConfigured(activityContext)) {
+                    try {
+                        val events = repository.getSportsEvents()
+                        com.tivipro.data.network.ServerAlertManager.syncAlerts(activityContext, events)
+                    } catch (_: Exception) {}
+                }
             } else {
                 mainViewModel.navigateTo(AppScreen.LOGIN)
             }
@@ -133,7 +138,8 @@ fun TiviProApp(
                             onChannelPlay = { channel ->
                                 mainViewModel.playChannel(channel)
                             },
-                            onBackClick = { mainViewModel.navigateTo(AppScreen.DASHBOARD) }
+                            onBackClick = { mainViewModel.navigateTo(AppScreen.DASHBOARD) },
+                            isFullScreenActive = activePlaybackTarget != null
                         )
                     }
                     AppScreen.MOVIES -> {
@@ -244,9 +250,15 @@ fun TiviProApp(
                     }
                 } else null
 
+                val isLiveTvActive = currentScreen == AppScreen.LIVE_TV || currentScreen == AppScreen.EPG
+                val liveTvPlayerToUse = if (isLiveTvActive && activeTarget.isLive) {
+                    liveTvViewModel.getOrCreatePlayer(activityContext)
+                } else null
+
                 com.tivipro.ui.player.PlayerScreen(
                     playbackTarget = activeTarget,
                     repository = repository,
+                    liveTvPlayer = liveTvPlayerToUse,
                     onChannelChange = { ch -> liveTvViewModel.selectChannel(ch) },
                     onNextEpisode = onNextEpisodeCallback,
                     onBackClick = { mainViewModel.clearPlayback() }

@@ -108,41 +108,97 @@ fun SeriesScreen(
     var hideWatched by remember { mutableStateOf(false) }
     var filteredSeriesList by remember { mutableStateOf(uiState.seriesList) }
 
-    LaunchedEffect(searchQuery) {
-        if (searchQuery.isBlank()) {
-            debouncedQuery = ""
-        } else {
-            kotlinx.coroutines.delay(200L)
-            debouncedQuery = searchQuery
-        }
-    }
+    var matchedActorMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
-    LaunchedEffect(uiState.seriesList, debouncedQuery, hideWatched, watchedSet) {
-        val query = debouncedQuery.trim()
+    // Step 1: Instant Local Search (runs in < 1ms on every single keypress as you type)
+    LaunchedEffect(uiState.seriesList, searchQuery, hideWatched, watchedSet) {
+        val query = searchQuery.trim()
         val allSeries = uiState.seriesList
 
         if (query.isBlank() && !hideWatched) {
             filteredSeriesList = allSeries
+            matchedActorMap = emptyMap()
             return@LaunchedEffect
         }
 
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val result = allSeries.filter { series ->
-                val matchesQuery = query.isBlank() || series.name.contains(query, ignoreCase = true)
-                if (!matchesQuery) return@filter false
+            val persistentIndex = viewModel.repository.getPersistentCastIndex()
 
+            val localMatchResults = com.tivipro.data.network.SearchNormalization.filterAndMatchSeries(
+                allSeries = allSeries,
+                query = query,
+                actorResults = emptyList(),
+                persistentIndex = persistentIndex,
+                repository = viewModel.repository
+            )
+
+            val localFilteredResults = localMatchResults.filter { match ->
                 if (hideWatched) {
-                    val status = viewModel.getSeriesWatchStatus(series, emptyList())
-                    val isCompletedLocally = viewModel.isSeriesWatched(series.id)
-                    if (status == com.tivipro.data.repository.WatchStatus.COMPLETED || isCompletedLocally) {
-                        return@filter false
+                    val status = viewModel.getSeriesWatchStatus(match.series, emptyList())
+                    val isCompletedLocally = viewModel.isSeriesWatched(match.series.id)
+                    status != com.tivipro.data.repository.WatchStatus.COMPLETED && !isCompletedLocally
+                } else true
+            }
+
+            val localMatchedActorMap = mutableMapOf<String, String>()
+            localFilteredResults.forEach { match ->
+                if (!match.isTitleMatch && !match.matchedActorName.isNullOrBlank()) {
+                    localMatchedActorMap[match.series.id] = match.matchedActorName
+                }
+            }
+
+            val localSeriesList = localFilteredResults.map { it.series }
+
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                matchedActorMap = localMatchedActorMap
+                filteredSeriesList = localSeriesList
+            }
+        }
+    }
+
+    // Step 2: Async TMDB Person Search (debounced 250ms for background network credits query)
+    LaunchedEffect(uiState.seriesList, searchQuery, hideWatched) {
+        val query = searchQuery.trim()
+        if (query.length < 3) return@LaunchedEffect
+
+        kotlinx.coroutines.delay(250L)
+
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val actorResults = com.tivipro.data.network.TmdbHelper.searchActorCredits(query)
+                if (actorResults.isNotEmpty()) {
+                    val persistentIndex = viewModel.repository.getPersistentCastIndex()
+                    val tmdbMatchResults = com.tivipro.data.network.SearchNormalization.filterAndMatchSeries(
+                        allSeries = uiState.seriesList,
+                        query = query,
+                        actorResults = actorResults,
+                        persistentIndex = persistentIndex,
+                        repository = viewModel.repository
+                    )
+
+                    val tmdbFilteredResults = tmdbMatchResults.filter { match ->
+                        if (hideWatched) {
+                            val status = viewModel.getSeriesWatchStatus(match.series, emptyList())
+                            val isCompletedLocally = viewModel.isSeriesWatched(match.series.id)
+                            status != com.tivipro.data.repository.WatchStatus.COMPLETED && !isCompletedLocally
+                        } else true
+                    }
+
+                    val tmdbMatchedActorMap = mutableMapOf<String, String>()
+                    tmdbFilteredResults.forEach { match ->
+                        if (!match.isTitleMatch && !match.matchedActorName.isNullOrBlank()) {
+                            tmdbMatchedActorMap[match.series.id] = match.matchedActorName
+                        }
+                    }
+
+                    val tmdbSeriesList = tmdbFilteredResults.map { it.series }
+
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        matchedActorMap = tmdbMatchedActorMap
+                        filteredSeriesList = tmdbSeriesList
                     }
                 }
-                true
-            }
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                filteredSeriesList = result
-            }
+            } catch (_: Exception) {}
         }
     }
 
@@ -290,7 +346,7 @@ fun SeriesScreen(
                                 interactionSource = remember { MutableInteractionSource() },
                                 placeholder = {
                                     Text(
-                                        text = "Buscar serie...",
+                                        text = "Buscar serie o actor...",
                                         fontSize = 10.5.sp,
                                         color = TextMuted,
                                         maxLines = 1
@@ -469,6 +525,7 @@ fun SeriesScreen(
                         SeriesCard(
                             series = series,
                             watchStatus = watchStatus,
+                            matchedActorBadge = matchedActorMap[series.id],
                             onClick = {
                                 focusedSeriesId = series.id
                                 viewModel.selectSeries(series)
@@ -494,6 +551,7 @@ fun SeriesScreen(
 fun SeriesCard(
     series: Series,
     watchStatus: com.tivipro.data.repository.WatchStatus = com.tivipro.data.repository.WatchStatus.NONE,
+    matchedActorBadge: String? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isRecentlyClosedDetail: Boolean = false,
