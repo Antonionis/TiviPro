@@ -137,7 +137,7 @@ fun LiveTvScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            viewModel.releasePlayer()
+            // Player is safely managed by LiveTvViewModel
         }
     }
 
@@ -726,6 +726,9 @@ fun LiveTvScreen(
                                             },
                                             update = { playerView ->
                                                 playerView.player = if (isFullScreenActive) null else liveTvPlayer
+                                            },
+                                            onRelease = { playerView ->
+                                                playerView.player = null
                                             },
                                             modifier = Modifier.fillMaxSize()
                                         )

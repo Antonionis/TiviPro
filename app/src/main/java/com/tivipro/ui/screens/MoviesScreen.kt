@@ -705,7 +705,7 @@ fun MoviesScreen(
                         .fillMaxWidth()
                         .height(if (isMobile) 190.dp else 250.dp)
                 ) {
-                    itemsIndexed(filteredMovies, key = { _, m -> m.id }) { index, movie ->
+                    itemsIndexed(filteredMovies, key = { index, m -> if (m.id.isNotBlank()) "${m.id}_$index" else "item_$index" }) { index, movie ->
                         val watchStatus = remember(movie.id, watchedSet) { viewModel.getMovieWatchStatus(movie) }
                         MoviePosterCard(
                             movie = movie,

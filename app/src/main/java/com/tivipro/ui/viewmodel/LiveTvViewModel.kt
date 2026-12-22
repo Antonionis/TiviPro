@@ -41,7 +41,11 @@ class LiveTvViewModel(
     fun getOrCreatePlayer(context: Context): ExoPlayer {
         val player = _liveTvPlayer
         if (player != null) {
-            return player
+            try {
+                if (player.applicationLooper.thread.isAlive) {
+                    return player
+                }
+            } catch (_: Exception) {}
         }
         val playerOkHttpClient = repository.getPlayerOkHttpClient()
         val okHttpDataSourceFactory = OkHttpDataSource.Factory(playerOkHttpClient)

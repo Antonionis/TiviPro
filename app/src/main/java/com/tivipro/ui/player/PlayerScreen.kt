@@ -890,7 +890,9 @@ fun PlayerScreen(
 
     // Auto-request focus for key handling
     LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+        try {
+            focusRequester.requestFocus()
+        } catch (_: Exception) {}
     }
 }
 
