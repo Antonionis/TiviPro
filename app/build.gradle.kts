@@ -54,6 +54,18 @@ android {
         }
     }
 
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+            buildConfigField("boolean", "SOLO_GRATIS", "false")
+        }
+        create("amazon") {
+            dimension = "distribution"
+            buildConfigField("boolean", "SOLO_GRATIS", "true")
+        }
+    }
+
     splits {
         abi {
             isEnable = true
@@ -148,12 +160,17 @@ android {
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
+            val flavor = variant.flavorName ?: ""
+            val buildType = variant.buildType ?: ""
             val filter = output.filters.firstOrNull()?.identifier
-            if (filter != null) {
-                output.outputFileName.set("tivipro-$filter.apk")
+            val name = if (filter != null) {
+                "tivipro-$flavor-$buildType-$filter.apk"
+            } else if (flavor.isNotBlank()) {
+                "tivipro-$flavor-$buildType.apk"
             } else {
-                output.outputFileName.set("tivipro.apk")
+                "tivipro.apk"
             }
+            output.outputFileName.set(name)
         }
     }
 }
@@ -231,20 +248,20 @@ abstract class CopyApkTask : DefaultTask() {
     }
 }
 
-val copyReleaseApk = tasks.register<CopyApkTask>("copyReleaseApk") {
-    inputFile.set(layout.buildDirectory.file("outputs/apk/release/tivipro.apk"))
+val copyGithubReleaseApk = tasks.register<CopyApkTask>("copyGithubReleaseApk") {
+    inputFile.set(layout.buildDirectory.file("outputs/apk/github/release/tivipro-github-release.apk"))
     outputFile.set(layout.projectDirectory.file("../tivipro.apk"))
 }
 
-val copyDebugApk = tasks.register<CopyApkTask>("copyDebugApk") {
-    inputFile.set(layout.buildDirectory.file("outputs/apk/debug/tivipro.apk"))
-    outputFile.set(layout.projectDirectory.file("../tivipro.apk"))
+val copyAmazonReleaseApk = tasks.register<CopyApkTask>("copyAmazonReleaseApk") {
+    inputFile.set(layout.buildDirectory.file("outputs/apk/amazon/release/tivipro-amazon-release.apk"))
+    outputFile.set(layout.projectDirectory.file("../tivipro-amazon.apk"))
 }
 
 tasks.configureEach {
-    if (name == "assembleRelease") {
-        finalizedBy(copyReleaseApk)
-    } else if (name == "assembleDebug") {
-        finalizedBy(copyDebugApk)
+    if (name == "assembleGithubRelease") {
+        finalizedBy(copyGithubReleaseApk)
+    } else if (name == "assembleAmazonRelease") {
+        finalizedBy(copyAmazonReleaseApk)
     }
 }

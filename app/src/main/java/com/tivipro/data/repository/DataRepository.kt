@@ -342,6 +342,7 @@ class DataRepositoryImpl private constructor(
     }
 
     override fun isTrialActive(context: Context?): Boolean {
+        if (com.tivipro.BuildConfig.SOLO_GRATIS) return false
         val ctx = context ?: appContext ?: return false
         val prefsDev = try { ctx.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE) } catch (_: Exception) { return false }
         var installMs = prefsDev.getLong("first_install_timestamp_ms", 0L)
@@ -354,6 +355,7 @@ class DataRepositoryImpl private constructor(
     }
 
     override fun getTrialRemainingHours(context: Context?): Int {
+        if (com.tivipro.BuildConfig.SOLO_GRATIS) return 0
         val ctx = context ?: appContext ?: return 0
         val prefsDev = try { ctx.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE) } catch (_: Exception) { return 0 }
         val installMs = prefsDev.getLong("first_install_timestamp_ms", 0L)
@@ -365,38 +367,45 @@ class DataRepositoryImpl private constructor(
 
     private val _isPremium = MutableStateFlow<Boolean>(
         run {
-            val deviceId = appContext?.let { com.tivipro.data.network.DeviceManager.getDeviceId(it) } ?: ""
-            val expectedToken = if (deviceId.isNotBlank()) "active_${deviceId.hashCode()}" else ""
-            val devToken = appContext?.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)?.getString("p_status_v2", "") ?: ""
-            val sesToken = prefs.getString("p_status_v2", "") ?: ""
-            val isTokenValid = (devToken == expectedToken && expectedToken.isNotBlank()) || (sesToken == expectedToken && expectedToken.isNotBlank())
+            if (com.tivipro.BuildConfig.SOLO_GRATIS) {
+                false
+            } else {
+                val deviceId = appContext?.let { com.tivipro.data.network.DeviceManager.getDeviceId(it) } ?: ""
+                val expectedToken = if (deviceId.isNotBlank()) "active_${deviceId.hashCode()}" else ""
+                val devToken = appContext?.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)?.getString("p_status_v2", "") ?: ""
+                val sesToken = prefs.getString("p_status_v2", "") ?: ""
+                val isTokenValid = (devToken == expectedToken && expectedToken.isNotBlank()) || (sesToken == expectedToken && expectedToken.isNotBlank())
 
-            (prefs.getBoolean("is_premium", false) == true ||
-            appContext?.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)?.getBoolean("is_premium", false) == true) &&
-            isTokenValid
+                val savedIsPremium = (prefs.getBoolean("is_premium", false) == true ||
+                appContext?.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)?.getBoolean("is_premium", false) == true) &&
+                isTokenValid
+
+                savedIsPremium || isTrialActive(appContext)
+            }
         }
     )
     override val isPremium: StateFlow<Boolean> = _isPremium.asStateFlow()
 
     override fun setPremiumStatus(isPremium: Boolean) {
-        _isPremium.value = isPremium
+        val effectiveIsPremium = if (com.tivipro.BuildConfig.SOLO_GRATIS) false else (isPremium || isTrialActive(appContext))
+        _isPremium.value = effectiveIsPremium
         val deviceId = appContext?.let { com.tivipro.data.network.DeviceManager.getDeviceId(it) } ?: ""
         val expectedToken = if (deviceId.isNotBlank()) "active_${deviceId.hashCode()}" else ""
-        val tokenToSave = if (isPremium) expectedToken else "inactive"
+        val tokenToSave = if (effectiveIsPremium) expectedToken else "inactive"
 
         prefs.edit()
-            .putBoolean("is_premium", isPremium)
+            .putBoolean("is_premium", effectiveIsPremium)
             .putString("p_status_v2", tokenToSave)
             .apply()
         try {
             appContext?.getSharedPreferences("tivipro_device_prefs", Context.MODE_PRIVATE)
                 ?.edit()
-                ?.putBoolean("is_premium", isPremium)
+                ?.putBoolean("is_premium", effectiveIsPremium)
                 ?.putString("p_status_v2", tokenToSave)
                 ?.apply()
         } catch (_: Exception) {}
 
-        if (!isPremium) {
+        if (!effectiveIsPremium) {
             val currentList = getSavedPlaylists()
             if (currentList.isNotEmpty()) {
                 val activeIdx = currentList.indexOfFirst { it.isActive }

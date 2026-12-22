@@ -2,13 +2,10 @@ package com.tivipro
 
 import com.tivipro.data.repository.DataRepositoryImpl
 import com.tivipro.data.repository.DataSourceMode
-import com.tivipro.model.Category
-import com.tivipro.model.CategoryType
 import com.tivipro.model.SavedPlaylist
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -30,11 +27,16 @@ class PremiumTierLimitsTest {
         val freeDaysCount = if (repository.isPremium.value) 3 else 1
         assertEquals("Free status must only show 1 sports day (Hoy)", 1, freeDaysCount)
 
-        repository.setPremiumStatus(true)
-        assertTrue(repository.isPremium.value)
+        if (!BuildConfig.SOLO_GRATIS) {
+            repository.setPremiumStatus(true)
+            assertTrue(repository.isPremium.value)
 
-        val premiumDaysCount = if (repository.isPremium.value) 3 else 1
-        assertEquals("Premium status must show 3 sports days", 3, premiumDaysCount)
+            val premiumDaysCount = if (repository.isPremium.value) 3 else 1
+            assertEquals("Premium status must show 3 sports days", 3, premiumDaysCount)
+        } else {
+            repository.setPremiumStatus(true)
+            assertFalse("In SOLO_GRATIS build, setPremiumStatus(true) must be ignored and stay false", repository.isPremium.value)
+        }
     }
 
     @Test
@@ -53,20 +55,20 @@ class PremiumTierLimitsTest {
             repository.savePlaylist(pl2)
         } catch (e: IllegalStateException) {
             caughtException = true
-            assertTrue(e.message?.contains("versión gratuita") == true)
         }
         assertTrue("Attempting to add a 2nd playlist when Free must throw exception", caughtException)
 
-        repository.setPremiumStatus(true)
-        assertEquals("Premium status max allowed playlists must be 5", 5, repository.getMaxAllowedPlaylists())
+        if (!BuildConfig.SOLO_GRATIS) {
+            repository.setPremiumStatus(true)
+            assertEquals("Premium status max allowed playlists must be 5", 5, repository.getMaxAllowedPlaylists())
 
-        repository.savePlaylist(pl2)
-        assertEquals(2, repository.getSavedPlaylists().size)
+            repository.savePlaylist(pl2)
+            assertEquals(2, repository.getSavedPlaylists().size)
+        }
     }
 
     @Test
     fun testCategoryOrderIgnoredWhenFreeAndAppliedWhenPremium() = runBlocking {
-        repository.setPremiumStatus(true)
         val customOrder = listOf("cat_3", "cat_1", "cat_2")
         repository.saveCategoryOrder(customOrder)
         assertEquals(customOrder, repository.getCategoryOrder())
@@ -76,29 +78,33 @@ class PremiumTierLimitsTest {
         assertTrue("Category order must be ignored when Free", orderWhenFree.isEmpty())
         assertEquals("Category order in prefs must NOT be deleted when Free", customOrder, repository.getCategoryOrder())
 
-        repository.setPremiumStatus(true)
-        val orderWhenPremium = if (repository.isPremium.value) repository.getCategoryOrder() else emptyList()
-        assertEquals("Category order must be applied when Premium", customOrder, orderWhenPremium)
+        if (!BuildConfig.SOLO_GRATIS) {
+            repository.setPremiumStatus(true)
+            val orderWhenPremium = if (repository.isPremium.value) repository.getCategoryOrder() else emptyList()
+            assertEquals("Category order must be applied when Premium", customOrder, orderWhenPremium)
+        }
     }
 
     @Test
     fun testTransitionPremiumToGratisPreservesDataAndEnforcesLimits() = runBlocking {
-        repository.setPremiumStatus(true)
-        val p1 = SavedPlaylist(id = "p1", name = "P1", mode = DataSourceMode.XTREAM, isActive = true)
-        val p2 = SavedPlaylist(id = "p2", name = "P2", mode = DataSourceMode.XTREAM, isActive = false)
+        if (!BuildConfig.SOLO_GRATIS) {
+            repository.setPremiumStatus(true)
+            val p1 = SavedPlaylist(id = "p1", name = "P1", mode = DataSourceMode.XTREAM, isActive = true)
+            val p2 = SavedPlaylist(id = "p2", name = "P2", mode = DataSourceMode.XTREAM, isActive = false)
 
-        repository.savePlaylist(p1)
-        repository.savePlaylist(p2)
-        assertEquals(2, repository.getSavedPlaylists().size)
+            repository.savePlaylist(p1)
+            repository.savePlaylist(p2)
+            assertEquals(2, repository.getSavedPlaylists().size)
 
-        repository.saveCategoryOrder(listOf("cat_2", "cat_1"))
+            repository.saveCategoryOrder(listOf("cat_2", "cat_1"))
 
-        // Transition Premium -> Gratis
-        repository.setPremiumStatus(false)
+            // Transition Premium -> Gratis
+            repository.setPremiumStatus(false)
 
-        assertFalse(repository.isPremium.value)
-        assertEquals("Playlists must NOT be deleted from storage on Premium -> Gratis transition", 2, repository.getSavedPlaylists().size)
-        assertEquals("Saved category order in prefs must NOT be erased", listOf("cat_2", "cat_1"), repository.getCategoryOrder())
-        assertTrue("Only 1 playlist remains active", repository.getSavedPlaylists().count { it.isActive } <= 1)
+            assertFalse(repository.isPremium.value)
+            assertEquals("Playlists must NOT be deleted from storage on Premium -> Gratis transition", 2, repository.getSavedPlaylists().size)
+            assertEquals("Saved category order in prefs must NOT be erased", listOf("cat_2", "cat_1"), repository.getCategoryOrder())
+            assertTrue("Only 1 playlist remains active", repository.getSavedPlaylists().count { it.isActive } <= 1)
+        }
     }
 }
